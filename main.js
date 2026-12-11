@@ -1,1785 +1,1331 @@
 // === main.js ===
-// 引擎中枢：负责系统调度、事件管理与主循环
+// 引擎核心：事件总线 · 虚拟屏幕 · 输入 · 战斗系统 · 关卡导演 · 主循环 · 流程与存档
 
-// --- [1] 全局事件总线 (Event Bus) ---
+// ═════════════════════ 事件总线 ═════════════════════
 const EventBus = {
     events: {},
-    on(event, callback) {
-        if (!this.events[event]) this.events[event] = [];
-        this.events[event].push(callback);
-    },
-    off(event, callback) {
-        if (!this.events[event]) return;
-        this.events[event] = this.events[event].filter(cb => cb !== callback);
-    },
-    emit(event, data) {
-        if (!this.events[event]) return;
-        this.events[event].forEach(callback => callback(data));
-    },
-    clear() {
-        this.events = {};
-    }
-};
-// --- [新增] 全局动态加载屏障 (免疫一切 HTML 缺失) ---
-const AssetManager = {
-    promises: [],
-    loaderEl: null,
-    initDOM() {
-        this.loaderEl = document.createElement('div');
-        this.loaderEl.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:#050510;z-index:99999;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#00e5ff;font-family:monospace;transition:opacity 0.5s;';
-        this.loaderEl.innerHTML = '<h2 style="margin:0;letter-spacing:5px;">SYSTEM BOOTING</h2><p id="boot-status" style="color:#00e676;">装载核心资产库...</p>';
-        document.body.appendChild(this.loaderEl);
-    },
-    add(promise) { this.promises.push(promise); },
-    async boot(callback) {
-        this.initDOM();
-        let statusEl = document.getElementById('boot-status');
-        try {
-            const timeoutPromise = new Promise(resolve => setTimeout(() => resolve('TIMEOUT'), 3000));
-            const result = await Promise.race([Promise.all(this.promises), timeoutPromise]);
-            statusEl.innerText = result === 'TIMEOUT' ? "加载超时，启用后备协议。" : "系统自检完成。";
-            
-            setTimeout(() => {
-                this.loaderEl.style.opacity = '0';
-                setTimeout(() => { this.loaderEl.remove(); callback(); }, 500);
-            }, 300);
-        } catch (e) {
-            statusEl.style.color = "#ff1744"; statusEl.innerText = "资产异常，强制启动。";
-            setTimeout(() => { this.loaderEl.remove(); callback(); }, 500);
-        }
+    on(ev, cb) { (this.events[ev] = this.events[ev] || []).push(cb); },
+    off(ev, cb) { if (this.events[ev]) this.events[ev] = this.events[ev].filter(c => c !== cb); },
+    emit(ev, data) {
+        const list = this.events[ev]; if (!list) return;
+        for (const cb of list.slice()) { try { cb(data || {}); } catch (e) { console.error('[EventBus]', ev, e); } }
     }
 };
 
-
-// --- [2] 核心变量定义 ---
-const canvas = document.getElementById('gameCanvas');
-const ctx = canvas.getContext('2d', { alpha: false });
-let width, height;
-
-let overlayHistory = 'START';
-let hitStopFrames = 0;
-let flashScreenTimer = 0;
-let flashScreenColor = '255,0,0';
-let currentLevel = 'debug';
-
-let currentDifficulty = 0;
-let unlockedDifficulty = 0;
-let abyssCleared = false;
-
-try {
-    unlockedDifficulty = parseInt(localStorage.getItem('pixelRogueUnlockedDiff') || '0');
-    abyssCleared = localStorage.getItem('pixelRogueAbyssCleared') === 'true';
-} catch (e) {}
-
-// --- [3] 动态注入专属的 Wave Toast (免改 HTML) ---
-const waveToastEl = document.createElement('div');
-waveToastEl.id = 'wave-toast';
-waveToastEl.style.position = 'fixed';
-waveToastEl.style.top = '15%';
-waveToastEl.style.left = '50%';
-waveToastEl.style.transform = 'translate(-50%, -50%)';
-waveToastEl.style.color = '#fff';
-waveToastEl.style.fontFamily = '"Press Start 2P", "DotGothic16", monospace';
-waveToastEl.style.fontSize = '16px';
-waveToastEl.style.textAlign = 'center';
-waveToastEl.style.opacity = '0';
-waveToastEl.style.transition = 'opacity 0.6s cubic-bezier(0.22, 1, 0.36, 1), transform 0.6s cubic-bezier(0.22, 1, 0.36, 1)';
-waveToastEl.style.pointerEvents = 'none';
-waveToastEl.style.zIndex = '9999';
-document.body.appendChild(waveToastEl);
-
-// --- [4] UI 节点映射 ---
-const screens = {
-    start: document.getElementById('start-screen'),
-    settings: document.getElementById('settings-menu'),
-    pause: document.getElementById('pause-menu'),
-    shop: document.getElementById('shop-menu'),
-    loadout: document.getElementById('loadout-menu'),
-    gameOver: document.getElementById('game-over-screen'),
-    workshop: document.getElementById('workshop-menu')
+// ═════════════════════ 存档 ═════════════════════
+const Store = {
+    get(k, def) { try { const v = localStorage.getItem(k); return v === null ? def : JSON.parse(v); } catch (e) { return def; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
 };
 
-const ui = {
-    hpVal: document.getElementById('hud-hp-val'),
-    ptVal: document.getElementById('hud-pt-val'),
-    indCvs: document.getElementById('hud-indicator'),
-    bossHpCont: document.getElementById('boss-hp-container'),
-    bossHpDelay: document.getElementById('boss-hp-delay'),
-    bossHpFill: document.getElementById('boss-hp-fill'),
-    bossToast: document.getElementById('boss-name-toast'),
-    waveToast: document.getElementById('wave-toast'),
-    shopCards: document.getElementById('shop-cards'),
-    shopPts: document.getElementById('shop-pts'),
-    refreshBtn: document.getElementById('refresh-btn'),
-    finalScore: document.getElementById('final-score'),
-    pauseScore: document.getElementById('pause-score-display'),
-    dmgBtn: document.getElementById('toggle-dmg-btn'),
-    shakeBtn: document.getElementById('toggle-shake-btn'),
-    loadoutSlotsText: document.getElementById('loadout-slots-text'),
-    coreSlotsGrid: document.getElementById('core-slots-grid'),
-    extSlotsGrid: document.getElementById('ext-slots-grid'),
-    inventoryList: document.getElementById('loadout-inventory-list'),
-    sysMessage: document.getElementById('system-message'),
-    topLeftCont: document.getElementById('hud-top-left'),
-    sideBtns: document.getElementById('side-btns-container'),
-    inflationText: document.getElementById('inflation-text'),
-    inflationFill: document.getElementById('inflation-bar-fill')
-};
+// ═════════════════════ 全局状态 ═════════════════════
+const W = 400;
+let width = W, height = 800, viewScale = 1, dpr = 1, stageLeft = 0, stageTop = 0;
+let canvas, ctx;
+let gameState = 'BOOT';                 // BOOT / TITLE / PLAYING / PAUSED / TERMINAL / RESULTS
+let currentLevel = 'sector1', currentDifficulty = 1, unlockedDifficulty = 0, abyssCleared = false;
+let player = null;
+let bullets = [], enemyBullets = [], enemies = [], particles = [], items = [], floatingTexts = [], effects = [], wingmen = [], pendingFX = [];
+let frameCount = 0, levelFrames = 0, gameTimeSeconds = 0;
+let score = 0, comboCount = 0, comboTimer = 0;
+const COMBO_WINDOW = 120;
+let endingState = 'none', endingTimer = 0, endingVictory = false;
+let shakeTimer = 0, shakeIntensity = 0, hitStopFrames = 0, flashAlpha = 0, flashColor = '255,255,255', damageVignette = 0;
+let isBossSpawned = false, bossRef = null;
+let specialKamikazeMisses = 0, levelHpMultiplier = 1;
+let levelOverrides = {};
+let isAttract = false, isTouchDevice = false;
+let shopInflation = 0, currentShopItems = [], taggedItemId = null;
+let stats = newStats();
+let shopBtnRect = { x: 44, y: 760 };
+let uiOffsets = newOffsets();
+const keyState = { up: false, down: false, left: false, right: false, focus: false };
+let director = null, rhythm = null, sectionName = null;
+let bestRecords = {}, workshopModded = false, tutorial = {};
+let wasSkillFull = false, heartbeatT = 0;
+const BASE_REFRESH_COST = WORKSHOP.data.economy.refresh_cost || 1.0;
+const WORKSHOP_DEFAULT = JSON.stringify(WORKSHOP.data);
 
-// --- [5] 游戏状态数据 ---
-let gameState = 'START';
-let player;
-// [L2 蓝轨超频阶梯配置]
+// 蓝轨超频：价格固定、阶梯成长（原版设计）
 const BLUE_TECH_TIERS = {
     fireRate: { values: [0.05, 0.08, 0.13, 0.20], costs: [0.8, 1.5, 2.5, 3.8] },
-    damage:   { values: [2, 3, 5, 8], costs: [0.4, 1.3, 3.0, 5.0] },
-    maxHp:    { values: [20, 50, 80, 120], costs: [1.2, 2.2, 3.8, 6.5] }
-};
-// 物品图标映射（Unicode 像素风）
-const ITEM_ICONS = {
-    'high_explosive': '⚡', 'spread': '≋',  'burst_core': '≫',  'hp_max':    '♥',
-    'homing':         '⊙',  'pulse':  '〰', 'laser':      '━',  'pierce':    '▸',
-    'speed':          '▶',  'debt_protocol': '⚠',
-    'rapid_charge':   '◉',  'phase_dodge': '◈', 'afterburn': '✦', 'skill_cd': '⟳',
-    'crit_rate': '★',  'crit_dmg': '◆', 'aoe': '◎', 'wingman': '✈',
-    'heal': '✚',  'heal_up': '✚', 'magnet': '⊕', 'shield_gen': '◈', 'slot': '▣',
-    'healer_rate': '✚', 'skill_duration': '◉'
-};
-function getItemIcon(id) { return ITEM_ICONS[id] || (id ? '◆' : '◆'); }
-let bullets = [], enemyBullets = [], enemies = [], particles = [], items = [], floatingTexts = [], stars = [], aoeEffects = [];
-let score = 0, frameCount = 0, gameTimeSeconds = 0;
-let shakeTimer = 0, shakeIntensity = 0;
-let comboCount = 0, comboTimer = 0;
-const maxComboTimer = 90;
-let endingState = 'none', endingTimer = 0;
-
-let directorPoints = 0;
-let difficultyScore = 1.0;
-let specialKamikazeMisses = 0;
-let levelHpMultiplier = 1.0;
-let isBossSpawned = false;
-
-let shopBtnRect = { x: 0, y: 0 };
-let skillBtnRect = { x: 0, y: 0 };
-let uiOffsets = { hp: { x: 0, y: 0, vx: 0, vy: 0 }, pt: { x: 0, y: 0, vx: 0, vy: 0 }, skill: { x: 0, y: 0, vx: 0, vy: 0 } };
-
-let shopInflation = 0.0;
-let wasSkillFull = false;
-const BASE_REFRESH_COST = 1.0;
-let taggedItemId = null;
-
-// --- [6] 核心组件：音频引擎 (原生 Audio 标签直读本地流) ---
-let globalAudioCtx = null;
-
-const AudioSystem = {
-    masterBus: null, sfxBus: null, bgmBus: null,
-    compressor: null, bgmFilter: null,
-    bgmAudioEl: null, bgmSourceNode: null, fallbackOsc: null,
-    stopTimer: null, dmgFilterTimer: null, dmgFilterActive: false,
-    
-    config: { normalFreq: 20000, uiMuffleFreq: 600, uiFadeTime: 0.1, dmgMuffleFreq: 300, dmgDuration: 250, dmgFadeOut: 0.8 },
-
-    initGraph() {
-        if (globalAudioCtx) return;
-        const AudioContext = window.AudioContext || window.webkitAudioContext;
-        if (!AudioContext) return;
-        globalAudioCtx = new AudioContext({ latencyHint: 'interactive' });
-        this.masterBus = globalAudioCtx.createGain();
-        this.sfxBus = globalAudioCtx.createGain();
-        this.bgmBus = globalAudioCtx.createGain(); 
-
-        this.bgmFilter = globalAudioCtx.createBiquadFilter();
-        this.bgmFilter.type = 'lowpass';
-        this.bgmFilter.frequency.value = this.config.normalFreq;
-
-        this.compressor = globalAudioCtx.createDynamicsCompressor();
-        this.compressor.threshold.value = -15;
-
-        this.sfxBus.connect(this.compressor);
-        this.compressor.connect(this.masterBus);
-        this.bgmBus.connect(this.bgmFilter);
-        this.bgmFilter.connect(this.masterBus);
-        this.masterBus.connect(globalAudioCtx.destination);
-        
-        // 【绝对核心：用 HTML5 Audio 标签直读本地文件，免疫跨域拦截！】
-        this.bgmAudioEl = new Audio('assets/audio/bgm.mp3');
-        this.bgmAudioEl.loop = true;
-        
-        try {
-            // 将本地音频流接管进 Web Audio API 的滤镜管线 (完美保留时停滤波功能)
-            this.bgmSourceNode = globalAudioCtx.createMediaElementSource(this.bgmAudioEl);
-        } catch(e) {
-            console.warn("媒体流挂载受限", e);
-        }
-    },
-
-    bindEvents() {
-        EventBus.off('UI_OPENED', this.handleUIOpen);
-        EventBus.off('UI_CLOSED', this.handleUIClosed);
-        EventBus.off('SYS_LEVEL_EXITED', this.handleExit);
-        EventBus.off('ENTITY_DAMAGED', this.handleDamage);
-
-        this.handleUIOpen = () => this.transitionBGMState('ui');
-        this.handleUIClosed = () => this.transitionBGMState('playing');
-        this.handleExit = () => this.fadeOutAndStop();
-        this.handleDamage = (data) => { if(data.isPlayer) this.triggerDamageFilter(); };
-
-        EventBus.on('UI_OPENED', this.handleUIOpen);
-        EventBus.on('UI_CLOSED', this.handleUIClosed);
-        EventBus.on('SYS_LEVEL_EXITED', this.handleExit);
-        EventBus.on('ENTITY_DAMAGED', this.handleDamage);
-    },
-
-    playBGM(trackKey = '') {
-        if (!globalAudioCtx) this.initGraph();
-        if (globalAudioCtx.state === 'suspended') globalAudioCtx.resume();
-
-        if (this.stopTimer) clearTimeout(this.stopTimer);
-        if (this.dmgFilterTimer) clearTimeout(this.dmgFilterTimer);
-        this.dmgFilterActive = false;
-        this.stopBGM();
-
-        if (this.bgmBus) {
-            this.bgmBus.disconnect();
-            this.bgmBus = globalAudioCtx.createGain();
-            this.bgmBus.connect(this.bgmFilter);
-        }
-
-        const t = globalAudioCtx.currentTime;
-        this.bgmBus.gain.setValueAtTime(0, t); 
-        this.bgmBus.gain.setTargetAtTime(1, t, 0.5); 
-
-        this.bgmFilter.frequency.cancelScheduledValues(t);
-        this.bgmFilter.frequency.setValueAtTime(this.config.normalFreq, t);
-
-        if (this.bgmSourceNode && this.bgmAudioEl) {
-            this.bgmSourceNode.disconnect();
-            this.bgmSourceNode.connect(this.bgmBus);
-            
-            // [L2 架构：动态切换 Boss 音乐源]
-            let srcPath = trackKey === 'boss' ? 'assets/audio/boss.mp3' : 'assets/audio/bgm.mp3';
-            if (this.bgmAudioEl.getAttribute('src') !== srcPath) {
-                this.bgmAudioEl.src = srcPath;
-            }
-            
-
-            
-            this.bgmAudioEl.currentTime = 0;
-            let p = this.bgmAudioEl.play();
-            if (p !== undefined) {
-                p.catch(e => {
-                    console.warn("本地音频解码失败或遭浏览器阻挡，启动备用音效:", e);
-                    this.playFallbackOsc(t);
-                });
-            }
-        } else {
-            this.playFallbackOsc(t);
-        }
-    },
-     // 【新增架构：绝对音频时钟】
-    getTrackTime() {
-        // 如果我们使用的是 HTML5 Audio 标签直读（之前为你接线的方案）
-        if (this.bgmAudioEl && !this.bgmAudioEl.paused) {
-            return this.bgmAudioEl.currentTime;
-        }
-        // 如果是 Web Audio API 缓冲播放
-        if (globalAudioCtx && globalAudioCtx.state === 'running' && this.currentBgmSource) {
-            if (!this._startTime) this._startTime = globalAudioCtx.currentTime;
-            return globalAudioCtx.currentTime - this._startTime;
-        }
-        return 0;
-    },
-    playFallbackOsc(t) {
-        this.fallbackOsc = globalAudioCtx.createOscillator();
-        this.fallbackOsc.type = 'sawtooth';
-        this.fallbackOsc.frequency.setValueAtTime(146.83, t); 
-        this.fallbackOsc.connect(this.bgmBus);
-        this.fallbackOsc.start();
-    },
-
-    transitionBGMState(state) {
-        if (!this.bgmFilter || !globalAudioCtx) return;
-        if (this.dmgFilterActive) return; 
-        this.bgmFilter.frequency.cancelScheduledValues(globalAudioCtx.currentTime);
-        let targetFreq = (state === 'ui') ? this.config.uiMuffleFreq : this.config.normalFreq;
-        this.bgmFilter.frequency.setTargetAtTime(targetFreq, globalAudioCtx.currentTime, this.config.uiFadeTime);
-    },
-
-    triggerDamageFilter() {
-        if (!this.bgmFilter || !globalAudioCtx) return;
-        this.dmgFilterActive = true;
-        if (this.dmgFilterTimer) clearTimeout(this.dmgFilterTimer);
-
-        this.bgmFilter.frequency.cancelScheduledValues(globalAudioCtx.currentTime);
-        this.bgmFilter.frequency.setValueAtTime(this.config.dmgMuffleFreq, globalAudioCtx.currentTime);
-
-        this.dmgFilterTimer = setTimeout(() => {
-            this.dmgFilterActive = false;
-            let targetFreq = (gameState !== 'PLAYING') ? this.config.uiMuffleFreq : this.config.normalFreq;
-            this.bgmFilter.frequency.setTargetAtTime(targetFreq, globalAudioCtx.currentTime, this.config.dmgFadeOut);
-        }, this.config.dmgDuration);
-    },
-
-    fadeOutAndStop() {
-        if (!this.bgmBus || !globalAudioCtx) return;
-        const t = globalAudioCtx.currentTime;
-        this.bgmBus.gain.cancelScheduledValues(t);
-        this.bgmBus.gain.setTargetAtTime(0, t, 0.5); 
-        if (this.stopTimer) clearTimeout(this.stopTimer);
-        this.stopTimer = setTimeout(() => { this.stopBGM(); }, 1000); 
-    },
-
-    stopBGM() {
-        if (this.bgmAudioEl) this.bgmAudioEl.pause();
-        if (this.fallbackOsc) {
-            try { this.fallbackOsc.stop(); this.fallbackOsc.disconnect(); this.fallbackOsc = null; } catch(e) {}
-        }
-    },
-    resumeContext() { if (globalAudioCtx && globalAudioCtx.state === 'suspended') globalAudioCtx.resume(); }
+    damage:   { values: [2, 3, 5, 8],             costs: [0.4, 1.3, 3.0, 5.0] },
+    maxHp:    { values: [20, 50, 80, 120],        costs: [1.2, 2.2, 3.8, 6.5] }
 };
 
-const unlockAudio = () => {
-    if (typeof AudioSystem !== 'undefined') AudioSystem.resumeContext();
-    document.removeEventListener('touchstart', unlockAudio);
-    document.removeEventListener('click', unlockAudio);
-};
-document.addEventListener('touchstart', unlockAudio, { once: true });
-document.addEventListener('click', unlockAudio, { once: true });
+function newStats() { return { kills: 0, spawned: 0, damageDealt: 0, damageTaken: 0, hits: 0, ptEarned: 0, ptSpent: 0, maxCombo: 0, rams: 0, perfects: 0, leaks: 0, purchases: 0, skills: 0, bossKills: 0, waves: 0 }; }
+function newOffsets() { return { hp: { x: 0, y: 0, vx: 0, vy: 0 }, pt: { x: 0, y: 0, vx: 0, vy: 0 }, skill: { x: 0, y: 0, vx: 0, vy: 0 } }; }
+function getCassette() { return WORKSHOP.cassettes[currentLevel] || WORKSHOP.cassettes.debug; }
+function musicTime() { return rhythm ? rhythm.clock : levelFrames / 60; }
+function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
 
+// ═════════════════════ 反馈：震屏 / 顿帧 / 闪屏 ═════════════════════
+function triggerShake(intensity, duration) {
+    if (!config.shake || isAttract) return;
+    if (intensity >= shakeIntensity || shakeTimer <= 0) { shakeIntensity = intensity; shakeTimer = duration; }
+}
+function hitStop(frames) { if (!isAttract) hitStopFrames = Math.max(hitStopFrames, frames); }
+function flashScreen(rgb, alpha) { if (!config.flash || isAttract) return; flashColor = rgb; flashAlpha = Math.max(flashAlpha, alpha); }
+function showSystemMessage(text, color) { if (!isAttract) UI.message(text, color); }
 
+// ═════════════════════ 虚拟屏幕与缩放 ═════════════════════
+function layout() {
+    const vw = window.innerWidth, vh = window.innerHeight;
+    dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    let s = vw / W, H = vh / s;
+    if (H < 600) { H = vh >= 780 ? 780 : Math.max(600, vh); s = vh / H; }
+    // 低 DPR 屏幕：缩放吸附到 0.5 倍数，保证像素美术每个点都是整数像素
+    if (dpr < 2 && s >= 1) {
+        const grid = 2, snapped = Math.max(1, Math.round(s * grid) / grid);
+        const sh = vh / snapped;
+        if (W * snapped <= vw && sh >= 600) { s = snapped; H = sh; }
+        else { const fl = Math.max(1, Math.floor(s * grid) / grid); if (vh / fl >= 600 && W * fl <= vw) { s = fl; H = vh / fl; } }
+    }
+    H = Math.floor(Math.min(940, H));
+    viewScale = s; height = H; width = W;
+    stageLeft = Math.round((vw - W * s) / 2); stageTop = Math.round((vh - H * s) / 2);
+    const st = UI.el.stage;
+    st.style.transform = `translate(${stageLeft}px, ${stageTop}px) scale(${s})`;
+    document.documentElement.style.setProperty('--H', `${H}px`);
+    canvas.width = Math.round(W * s * dpr); canvas.height = Math.round(H * s * dpr);
+    ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
+    ctx.imageSmoothingEnabled = false;
 
+    // 刘海屏安全区（换算成逻辑像素）
+    const probe = document.getElementById('safe-probe') || (() => {
+        const p = document.createElement('div'); p.id = 'safe-probe';
+        p.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);visibility:hidden;pointer-events:none';
+        document.body.appendChild(p); return p;
+    })();
+    const cs = getComputedStyle(probe);
+    const safeTop = Math.max(0, parseFloat(cs.paddingTop) - stageTop) / s, safeBottom = Math.max(0, parseFloat(cs.paddingBottom) - (vh - stageTop - H * s)) / s;
+    document.documentElement.style.setProperty('--safe-top', `${safeTop}px`);
+    document.documentElement.style.setProperty('--safe-bottom', `${safeBottom}px`);
+    shopBtnRect = { x: 44, y: height - safeBottom - 44 };
 
+    // 宽屏：显示机台侧面板
+    const gutter = (vw - W * s) / 2;
+    const wide = gutter >= 210 && vh >= 480;
+    document.body.classList.toggle('wide', wide);
+    if (wide) {
+        const pw = Math.min(260, gutter - 48);
+        const pl = UI.el.panelL, pr = UI.el.panelR;
+        pl.style.width = pr.style.width = `${pw}px`;
+        pl.style.top = pr.style.top = `${stageTop + 24}px`;
+        pl.style.height = pr.style.height = `${H * s - 48}px`;
+        pl.style.left = `${stageLeft - 32 - pw}px`;
+        pr.style.left = `${stageLeft + W * s + 32}px`;
+    }
+    Background.build();
+    if (player) { player.targetX = clamp(player.targetX, 0, width); player.targetY = clamp(player.targetY, 0, height); }
+}
 
-
-// --- [7] 系统订阅 (Systems) ---
-
-const FXSystem = {
+// ═════════════════════ 输入：触摸 / 鼠标 / 键盘 / 手柄 ═════════════════════
+const Input = {
+    pointers: new Map(), ctrl: null, kbMoving: false, padPrev: [],
+    toLogical(e) { return { x: (e.clientX - stageLeft) / viewScale, y: (e.clientY - stageTop) / viewScale }; },
+    canSteer() { return gameState === 'PLAYING' && player && !player.demo && endingState !== 'playerDead'; },
     init() {
-        EventBus.on('ENTITY_DAMAGED', (data) => {
-            if (data.isPlayer) triggerShake(6, 8);
-        });
-
-        EventBus.on('ENTITY_DIED', (data) => {
-            let pColor = data.isBattery ? '#00e5ff' : (data.particleColor || '#757575');
-            let pCount = (data.isElite || data.isBoss) ? 40 : 12;
-            createExplosion(data.x, data.y, pColor, pCount);
-            triggerShake((data.isElite || data.isBoss) ? 8 : 2, 5);
-        });
+        const st = UI.el.stage;
+        st.addEventListener('pointerdown', e => this.down(e));
+        window.addEventListener('pointermove', e => this.move(e), { passive: true });
+        window.addEventListener('pointerup', e => this.up(e));
+        window.addEventListener('pointercancel', e => this.up(e));
+        st.addEventListener('contextmenu', e => e.preventDefault());
+        window.addEventListener('keydown', e => this.key(e, true));
+        window.addEventListener('keyup', e => this.key(e, false));
+        window.addEventListener('blur', () => { for (const k in keyState) keyState[k] = false; this.pointers.clear(); this.ctrl = null; });
+        window.addEventListener('touchstart', () => { if (!isTouchDevice) { isTouchDevice = true; document.body.classList.add('touch'); } }, { passive: true });
+    },
+    down(e) {
+        if (e.pointerType === 'touch' && !isTouchDevice) { isTouchDevice = true; document.body.classList.add('touch'); }
+        if (e.target.closest('button, input, textarea, .screen.on')) return;
+        AudioSystem.unlock();
+        if (!this.canSteer()) return;
+        e.preventDefault();
+        const p = this.toLogical(e);
+        this.pointers.set(e.pointerId, { x: p.x, y: p.y, type: e.pointerType, t: performance.now() });
+        if (this.ctrl !== null && config.touchMode === 'single' && e.pointerType !== 'mouse') return;
+        this.ctrl = e.pointerId;
+        if (e.pointerType === 'mouse') { player.targetX = p.x; player.targetY = p.y; }
+        else if (config.controlMode === 'absolute') { player.targetX = p.x; player.targetY = p.y - config.controlOffsetY; }
+        UI.clearHint();
+        if (!tutorial.moved) { tutorial.moved = true; saveTutorial(); }
+    },
+    move(e) {
+        const rec = this.pointers.get(e.pointerId);
+        if (!rec) return;
+        const p = this.toLogical(e);
+        if (e.pointerId === this.ctrl && this.canSteer()) {
+            if (rec.type === 'mouse') { player.targetX = p.x; player.targetY = p.y; }
+            else if (config.controlMode === 'absolute') { player.targetX = p.x; player.targetY = p.y - config.controlOffsetY; }
+            else { player.targetX += (p.x - rec.x) * config.controlSens; player.targetY += (p.y - rec.y) * config.controlSens; }
+        }
+        rec.x = p.x; rec.y = p.y;
+    },
+    up(e) {
+        if (!this.pointers.has(e.pointerId)) return;
+        this.pointers.delete(e.pointerId);
+        if (e.pointerId === this.ctrl) {
+            this.ctrl = null;
+            if (config.touchMode === 'multi') { let last = null; for (const [id, r] of this.pointers) if (!last || r.t > last.t) last = { id, ...r }; if (last) this.ctrl = last.id; }
+        }
+    },
+    key(e, down) {
+        if (e.target && (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') && e.target.type !== 'range') return;
+        const c = e.code;
+        const map = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ShiftLeft: 'focus', ShiftRight: 'focus' };
+        if (map[c]) { keyState[map[c]] = down; if (gameState === 'PLAYING') e.preventDefault(); }
+        if (!down) return;
+        if (gameState === 'BOOT') { if (bootReady) bootStart(); return; }
+        if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(c) && gameState !== 'TITLE') e.preventDefault();
+        if (e.repeat) return;
+        if (gameState === 'PLAYING') {
+            if (currentLevel === 'debug' && (c === 'KeyG' || c === 'KeyN' || c === 'KeyX')) debugKey(c);
+            else if (c === 'Space' || c === 'KeyJ' || c === 'KeyK') activateSkill();
+            else if (c === 'KeyE' || c === 'Tab' || c === 'KeyB') toggleTerminal();
+            else if (c === 'Escape' || c === 'KeyP') togglePause();
+        } else if (gameState === 'TERMINAL') {
+            if (c === 'Escape' || c === 'KeyE' || c === 'Tab' || c === 'KeyB') toggleTerminal();
+            else if (c === 'Digit1' || c === 'Digit2' || c === 'Digit3') { UI.termTab = ['shop', 'tech', 'loadout'][+c.slice(-1) - 1]; sfx('click'); UI.renderTerminal(); }
+            else if (c === 'KeyR') refreshShop();
+        } else if (gameState === 'PAUSED') {
+            if (UI.current === 'settings' && c === 'Escape') UI.closeSettings();
+            else if (UI.current === 'pause' && (c === 'Escape' || c === 'KeyP')) togglePause();
+        } else if (gameState === 'TITLE') {
+            if (UI.current === 'title') {
+                if (c === 'ArrowDown' || c === 'KeyS') { e.preventDefault(); UI.titleNav(1, 0); }
+                else if (c === 'ArrowUp' || c === 'KeyW') { e.preventDefault(); UI.titleNav(-1, 0); }
+                else if (c === 'ArrowLeft' || c === 'KeyA') UI.titleNav(0, -1);
+                else if (c === 'ArrowRight' || c === 'KeyD') UI.titleNav(0, 1);
+                else if (c === 'Enter' && !document.activeElement.closest('.mode-card,button')) startGame('sector1');
+            } else if (c === 'Escape') { sfx('click'); if (UI.current === 'settings') UI.closeSettings(); else UI.show('title'); }
+        } else if (gameState === 'RESULTS') {
+            if (c === 'Enter' && !document.activeElement.closest('button')) restartGame();
+            else if (c === 'Escape') quitToTitle();
+        }
+    },
+    // 每帧：键盘 / 手柄 → 战机目标点
+    poll() {
+        let mx = (keyState.right ? 1 : 0) - (keyState.left ? 1 : 0), my = (keyState.down ? 1 : 0) - (keyState.up ? 1 : 0);
+        let focus = keyState.focus;
+        const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+        const gp = pads && Array.from(pads).find(p => p && p.connected);
+        if (gp) {
+            const ax = gp.axes[0] || 0, ay = gp.axes[1] || 0, dz = 0.22;
+            if (Math.abs(ax) > dz) mx += ax; if (Math.abs(ay) > dz) my += ay;
+            const b = i => gp.buttons[i] && gp.buttons[i].pressed;
+            if (b(14)) mx -= 1; if (b(15)) mx += 1; if (b(12)) my -= 1; if (b(13)) my += 1;
+            if (b(4) || b(5) || b(6) || b(7)) focus = true;
+            const edge = i => b(i) && !this.padPrev[i];
+            if (gameState === 'PLAYING') { if (edge(0) || edge(1)) activateSkill(); if (edge(3) || edge(8)) toggleTerminal(); if (edge(9)) togglePause(); }
+            else if (gameState === 'TERMINAL' && (edge(3) || edge(8) || edge(1))) toggleTerminal();
+            else if (gameState === 'PAUSED' && UI.current === 'pause' && (edge(9) || edge(1))) togglePause();
+            else if (gameState === 'RESULTS' && edge(0)) restartGame();
+            else if (gameState === 'TITLE' && UI.current === 'title') { if (edge(0)) { const f = document.activeElement.closest('.mode-card'); startGame(f ? f.dataset.level : 'sector1'); } if (edge(13)) UI.titleNav(1, 0); if (edge(12)) UI.titleNav(-1, 0); if (edge(14)) UI.titleNav(0, -1); if (edge(15)) UI.titleNav(0, 1); }
+            else if (gameState === 'BOOT' && edge(0) && bootReady) bootStart();
+            this.padPrev = gp.buttons.map(x => x.pressed);
+        }
+        keyState.focusActive = focus;
+        if (!this.canSteer()) return;
+        const len = Math.hypot(mx, my);
+        if (len > 0.01) {
+            if (len > 1) { mx /= len; my /= len; }
+            const ph = WORKSHOP.data.physics, sp = focus ? ph.focus_speed : ph.key_speed, f = ph.player_follow || 0.32;
+            player.targetX = player.x + mx * sp / f; player.targetY = player.y + my * sp / f;
+            this.kbMoving = true;
+            if (!tutorial.moved) { tutorial.moved = true; saveTutorial(); UI.clearHint(); }
+        } else if (this.kbMoving) {
+            this.kbMoving = false;
+            player.targetX = player.x + (player.targetX - player.x) * 0.2; player.targetY = player.y + (player.targetY - player.y) * 0.2;
+        }
     }
 };
 
-const LootSystem = {
+// ═════════════════════ 战斗系统（事件驱动） ═════════════════════
+const Systems = {
     init() {
-        EventBus.on('ENTITY_DIED', (data) => {
-            if (!data.killedByPlayer) return;
-            if (data.isHealer) {
-                items.push(new Item(data.x, data.y, 'hp', { isElite: data.isElite }));
-            } else if (data.isBattery) {
-                items.push(new Item(data.x, data.y, 'energy', Math.max(15, (data.weight || 1) * 5)));
-            } else {
-                let ptVal = (data.weight || 1) * 0.1;
-                if (data.isElite) ptVal *= 30;
-                if (data.isBossMinion) ptVal *= 1.5;
-                items.push(new Item(data.x, data.y, ptVal >= 1.0 ? 'pt_core' : 'pt_shard', ptVal));
+        // —— 特效 ——
+        EventBus.on('ENTITY_DIED', d => {
+            const big = d.isElite || d.isBoss || (d.entity && d.entity.maxHp >= 100);
+            const col = d.isBattery ? '#00e5ff' : (d.isHealer ? '#3dff8a' : (d.particleColor || '#7d86b8'));
+            createExplosion(d.x, d.y, col, big ? 30 : 12, big ? 'big' : 'mid');
+            if (isAttract) return;
+            sfx(big ? 'explodeL' : 'explodeS');
+            triggerShake(big ? 7 : 2, big ? 10 : 4);
+            if (big && d.killedByPlayer) hitStop(3);
+        });
+        // —— 掉落 ——
+        EventBus.on('ENTITY_DIED', d => {
+            if (!d.killedByPlayer || d.isBoss) return;
+            const eco = WORKSHOP.data.economy;
+            if (d.isHealer) items.push(new Item(d.x, d.y, 'hp', { isElite: d.isElite }));
+            else if (d.isBattery) items.push(new Item(d.x, d.y, 'energy', Math.max(15, (d.weight || 1) * 5)));
+            else {
+                let v = (d.weight || 1) * eco.pt_per_weight * DIFF_CONFIG[currentDifficulty].ptMod;
+                if (d.isElite) v *= 20;
+                if (d.isBossMinion) v *= 1.5;
+                items.push(new Item(d.x, d.y, v >= 1 ? 'pt_core' : 'pt_shard', v));
             }
         });
-    }
-};
-
-const ScoreSystem = {
-    init() {
-        EventBus.on('ENTITY_DIED', (data) => {
-            if (data.killedByPlayer) {
-                comboCount++;
-                comboTimer = maxComboTimer;
-                if (comboCount > 0 && comboCount % 50 === 0) {
-                    let color = comboCount >= 200 ? '#e60050' : (comboCount >= 100 ? '#ffea00' : '#00b0ff');
-                    EventBus.emit('SPAWN_COMBO_REWARD', { x: data.x, y: data.y, value: comboCount * 0.1, color: color });
-                }
+        // —— 得分 / 连击 / 能量 ——
+        EventBus.on('ENTITY_DIED', d => {
+            if (!d.killedByPlayer || isAttract || d.isBoss) return;
+            const eco = WORKSHOP.data.economy;
+            stats.kills++;
+            comboCount++; comboTimer = COMBO_WINDOW; stats.maxCombo = Math.max(stats.maxCombo, comboCount);
+            let pts = (d.weight || 1) * 10 * (1 + Math.min(comboCount, 100) / 50);
+            if (d.cause === 'perfect') pts *= 2;
+            if (d.isElite) pts *= 5;
+            score += Math.round(pts);
+            const every = eco.combo_reward_every || 40;
+            if (comboCount % every === 0) {
+                const k = comboCount / every, value = eco.combo_reward_base + eco.combo_reward_step * (k - 1);
+                const color = k >= 5 ? '#ff2a55' : (k >= 3 ? '#ffd23f' : '#00e5ff');
+                items.push(new Item(d.x, d.y, 'combo_reward', value, color));
+                pushFloatingText(d.x, d.y - 24, `${comboCount} COMBO`, color, false, false, '', 9);
+                triggerShake(3, 4);
             }
+            gainSkillEnergy((eco.kill_energy || 1) + (player.upgrades.rapid_charge || 0));
         });
+        EventBus.on('ENTITY_DAMAGED', d => {
+            if (!d.isPlayer) return;
+            triggerShake(7, 10); flashScreen('255,42,85', 0.22); damageVignette = 1; hitStop(2);
+        });
+        EventBus.on('PT_GAINED', d => { if (!isAttract) { UI.bumpPT(); if (d.big) { uiOffsets.pt.vy -= 6; } } });
 
-        EventBus.on('SPAWN_COMBO_REWARD', (data) => {
-            items.push(new Item(data.x, data.y, 'combo_reward', data.value, data.color));
-            triggerShake(4, 5);
+        // —— 波次 ——
+        EventBus.on('WAVE_STARTED', meta => {
+            if (isAttract) return;
+            const isRest = meta.isRest || meta.type === 'p0_rest';
+            if (meta.isToast) sectionName = { name: meta.name, color: meta.color };
+            if (isRest) {
+                const cas = getCassette(), nx = cas.timeline && cas.state && cas.timeline[cas.state.currentWave + 1];
+                const preBoss = nx && nx.type === 'p8_boss';
+                meta = Object.assign({}, meta, preBoss
+                    ? { name: '最后的补给', sub: '强敌信号逼近 · 黑市已补货', color: '#ffb800' }
+                    : { sub: '补给时间 · 黑市已补货' });
+                sfx('rest');
+                restockShop();
+                const lv = player.upgrades.shield_gen || 0;
+                if (lv > 0) { const amt = player.heal(player.maxHp * 0.08 * lv); if (amt > 0) showSystemMessage(`>> 屏障再生：耐久 +${Math.round(amt)}`, '#3dff8a'); }
+                if (!tutorial.rest) setTimeout(() => { if (gameState === 'PLAYING') { tutorial.rest = true; saveTutorial(); UI.hint(`休整期：打开<b>战术终端</b>${isTouchDevice ? '（左下角）' : '（E 键）'}<br>用算力 PT 强化战机`, 6000); } }, 1800);
+            } else if (meta.isBoss) {
+                return; // Boss 自带 WARNING
+            } else { sfx('wave'); if (!meta.isToast) stats.waves++; }
+            UI.waveBanner(meta);
         });
+        // —— Boss ——
+        EventBus.on('BOSS_SPAWNED', d => {
+            bossRef = d.boss; isBossSpawned = true;
+            if (isAttract) return;
+            UI.bossWarning(d.name, d.boss.tier > 1 ? `SCRAP DOMINATOR MK.${d.boss.tier}` : 'SCRAP DOMINATOR APPROACHING');
+            UI.el.bossName.textContent = d.name;
+            sfx('warning');
+            if (getCassette().mode !== 'rhythm') AudioSystem.playTrack('boss', { restart: true, fade: 1.6 });
+        });
+        EventBus.on('BOSS_PHASE', () => { showSystemMessage('>> 警告：主宰者装甲破裂，进入狂暴模式', '#ff2a55'); });
+        EventBus.on('BOSS_DEFEATED', d => {
+            const b = d.boss;
+            stats.bossKills++;
+            score += 5000 * b.tier * (1 + currentDifficulty * 0.5);
+            if (getCassette().mode === 'campaign') { startEnding('bossDead'); return; }
+            // 无尽模式：击破后继续
+            b.active = false; bossRef = null; isBossSpawned = false;
+            createExplosion(b.x, b.y, '#ffffff', 70, 'big'); flashScreen('255,255,255', 0.8); hitStop(10); triggerShake(20, 30); sfx('explodeL');
+            for (let i = 0; i < 8; i++) items.push(new Item(b.x + rnd(-40, 40), b.y + rnd(-30, 30), 'pt_core', 0.8 + b.tier * 0.4));
+            items.push(new Item(b.x, b.y, 'hp', { isElite: true }));
+            UI.waveBanner({ name: '主宰者已击破', en: 'DOMINATOR DOWN', color: '#ffd23f', isToast: true, kicker: `BOSS MK.${b.tier}`, sub: '黑市已补货' });
+            restockShop();
+            AudioSystem.playTrack('bgm', { restart: false, fade: 1.5 });
+            if (director) director.nextBoss = gameTimeSeconds + getCassette().director.bossEvery;
+        });
+        // —— 漏怪（霓虹幻灭） ——
+        EventBus.on('ENEMY_LEAKED', d => applyLeak(d.entity));
     }
 };
 
-const UIRefreshSystem = {
-    init() {
-        EventBus.on('UI_UPDATE_REQUESTED', () => { updateHUD(); });
-    }
-};
+function gainSkillEnergy(n) {
+    if (!player || player.skillActiveTimer > 0) return;
+    const mult = 1 + (player.upgrades.skill_cd || 0) * 0.15;
+    player.skillEnergy = Math.min(player.maxSkillEnergy, player.skillEnergy + n * mult);
+}
 
-const WaveAnnouncementSystem = {
-    timeoutId: null,
-    init() {
-        EventBus.on('WAVE_STARTED', (waveMeta) => {
-            let name = waveMeta.name || "未知波次";
-            let color = waveMeta.color || "#ffffff";
-            
-            ui.waveToast.innerText = `[ ${name} ]`;
-            ui.waveToast.style.textShadow = `0 0 15px ${color}, 0 0 5px ${color}`;
-            ui.waveToast.style.color = '#fff';
-            
-            ui.waveToast.style.transform = 'translate(-50%, -30%)';
-            ui.waveToast.style.opacity = '1';
-            
-            requestAnimationFrame(() => {
-                ui.waveToast.style.transform = 'translate(-50%, -50%)';
+function applyLeak(e) {
+    if (!player || player.hp <= 0 || endingState !== 'none' || !e.weight) return;
+    const def = WORKSHOP.data.enemies[e.typeKey];
+    const leak = def && def.leak !== undefined ? def.leak : 3;
+    if (!leak) return;
+    const dmg = leak * DIFF_CONFIG[currentDifficulty].dmgMod;
+    player.hp -= dmg; stats.leaks++;
+    comboCount = Math.floor(comboCount * 0.7);
+    pushFloatingText(clamp(e.x, 20, width - 20), height - 30, `-${Math.round(dmg)} SYNC`, '#ff3df0', false, false, '', 7);
+    for (let i = 0; i < 8; i++) particles.push(new Particle(clamp(e.x, 0, width), height - 2, '#ff3df0', (Math.random() - 0.5) * 5, -Math.random() * 5, 18, 'spark'));
+    flashScreen('255,61,240', 0.12); damageVignette = Math.max(damageVignette, 0.6);
+    sfx('leak'); uiOffsets.hp.y += 5;
+    if (player.hp <= 0) { player.hp = 0; startEnding('playerDead'); }
+}
+
+// ═════════════════════ 敌机生成 ═════════════════════
+window.spawnEnemyByType = function (type, x, options = {}) {
+    if (x === undefined || x === null || isNaN(x)) x = rnd(40, width - 40);
+    const forceHeal = !!options.forceHeal, forceBat = !!options.forceBattery;
+    const speedOver = options.speedOverride || null, isDF = !!options.isDumbFire, fireInt = options.fireInterval || null;
+    const side = options.side !== undefined ? options.side : (x < width / 2 ? 'left' : 'right');
+
+    if (type.startsWith('Formation_')) {
+        const form = WORKSHOP.formations[type.replace('Formation_', '')];
+        if (!form) return;
+        const cx = clamp(x, 80, width - 80);
+        form.forEach(en => {
+            window.spawnEnemyByType(en.type, cx + (en.x || 0), {
+                forceHeal: en.forceHeal || forceHeal, forceBattery: en.forceBattery || forceBat,
+                speedOverride: en.speed || speedOver, y: (options.y !== undefined ? options.y : -40) + (en.y || 0),
+                isDumbFire: en.isDumbFire || isDF, fireInterval: en.fireInterval || fireInt, side: en.side
             });
-            
-            if (this.timeoutId) clearTimeout(this.timeoutId);
-            
-            this.timeoutId = setTimeout(() => {
-                ui.waveToast.style.opacity = '0';
-                ui.waveToast.style.transform = 'translate(-50%, -70%)';
-            }, 3000);
         });
+        return;
     }
-};
-// --- [新增架构：微秒级时间轴导演系统] ---
-const DirectorSystem = {
-    currentEvents: [],
-    eventCursor: 0,
-    
-    // 装载磁带的“谱面”
-    loadChoreography(choreoArray) {
-        if (!choreoArray) { this.currentEvents = []; return; }
-        // 按照时间强制排序，防止你在 JSON 里写错顺序
-        this.currentEvents = choreoArray.sort((a, b) => a.time - b.time);
-        this.eventCursor = 0;
-    },
-    
-    // 被主循环的音频时钟驱动
-    update(sec) {
-        if (!this.currentEvents || this.eventCursor >= this.currentEvents.length) return;
-
-        // 核心逻辑：只要当前音频时间大于等于下一个事件的时间，就立即触发！
-        while (this.eventCursor < this.currentEvents.length && sec >= this.currentEvents[this.eventCursor].time) {
-            let evt = this.currentEvents[this.eventCursor];
-            this.executeEvent(evt);
-            this.eventCursor++;
-        }
-    },
-    
-    // 执行具体指令
-    executeEvent(evt) {
-        // console.log(`[DIRECTOR] 卡点触发: ${evt.action} @ ${evt.time}s`);
-        if (evt.action === 'SPAWN') {
-            let spawnX = evt.x !== undefined ? evt.x : (40 + Math.random() * (width - 80));
-            window.spawnEnemyByType(evt.type, spawnX, evt.options || {});
-        } else if (evt.action === 'MESSAGE') {
-            showSystemMessage(evt.text, evt.color || '#00e5ff');
-            triggerShake(2, 5);
-        } else if (evt.action === 'WAVE_TOAST') {
-            EventBus.emit('WAVE_STARTED', { name: evt.text, color: evt.color || '#ff1744' });
-        }
-    }
-};
-
-// --- [8] 引擎底层函数 ---
-
-function updateUIRects() {
-    // [架构修复] 废弃 shop-btn-cvs，将货币的吸收视觉终点安全重定向至终端入口
-    let termEl = document.getElementById('terminal-btn-cvs');
-    if (termEl) {
-        let sR = termEl.getBoundingClientRect(); 
-        shopBtnRect = { x: sR.left + sR.width / 2, y: sR.top + sR.height / 2 };
-    }
-    
-    let skEl = document.getElementById('skill-btn-cvs');
-    if (skEl) {
-        let skR = skEl.getBoundingClientRect(); 
-        skillBtnRect = { x: skR.left + skR.width / 2, y: skR.top + skR.height / 2 };
-    }
-}
-
-
-function openWorkshop() { 
-    Object.values(screens).forEach(s => s.classList.remove('active')); 
-    screens.workshop.classList.add('active'); 
-    document.getElementById('workshop-textarea').value = JSON.stringify(WORKSHOP.data, null, 4); 
-    document.getElementById('workshop-status').innerText = "等待指令..."; 
-    document.getElementById('workshop-status').style.color = "#00e676"; 
-}
-
-function closeWorkshop() { 
-    showScreen('start'); 
-}
-
-function applyWorkshopData() { 
-    try { 
-        let newData = JSON.parse(document.getElementById('workshop-textarea').value); 
-        Object.assign(WORKSHOP.data, newData); 
-        
-        upgradePool.length = 0; 
-        baseUpgradePool.forEach(item => { 
-            upgradePool.push({ ...item, ...(WORKSHOP.data.items[item.id] || {}) }); 
-        }); 
-        
-        ENEMY_TYPES.length = 0; 
-        Object.keys(WORKSHOP.data.enemies).forEach(key => { 
-            ENEMY_TYPES.push({ type: key, ...WORKSHOP.data.enemies[key] }); 
-        }); 
-        
-        document.getElementById('workshop-status').innerText = "[SUCCESS] 数据已完美注入引擎内核。"; 
-        document.getElementById('workshop-status').style.color = "#00e676"; 
-    } catch (e) { 
-        document.getElementById('workshop-status').innerText = "[ERROR] JSON 格式解析崩溃: " + e.message; 
-        document.getElementById('workshop-status').style.color = "#ff1744"; 
-    } 
-}
-
-window.spawnEnemyByType = function(type, x, options = {}) {
-    let side = (x < width / 2) ? 'left' : 'right'; 
-    let forceHeal = options.forceHeal || false; 
-    let speedOver = options.speedOverride || null; 
-    let isDF = options.isDumbFire || false; 
-    let fireInt = options.fireInterval || null; 
-    let forceBat = options.forceBattery || false;
-    
-    if (type.startsWith('Formation_')) { 
-        let formName = type.replace('Formation_', ''); 
-        let formDef = WORKSHOP.formations[formName]; 
-        
-        if (formDef) { 
-            let cx = Math.max(40, Math.min(width - 40, x)); 
-            formDef.forEach(en => { 
-                let rx = cx + (en.x || 0); 
-                let ry = options.y ? options.y + (en.y || 0) : -40 + (en.y || 0); 
-                let eOpts = { 
-                    forceHeal: en.forceHeal || forceHeal, 
-                    forceBattery: en.forceBattery || forceBat, 
-                    speedOverride: en.speed || null, 
-                    y: ry, 
-                    isDumbFire: en.isDumbFire || isDF, 
-                    fireInterval: en.fireInterval || fireInt 
-                }; 
-                window.spawnEnemyByType(en.type, rx, eOpts); 
-            }); 
-        } 
-        return; 
-    }
-    
-    let e = null; 
-    let startY = options.y || -40;
-    
+    const y = options.y !== undefined ? options.y : -40;
+    let e = null;
     switch (type) {
-        case 'Locator': e = new Locator(x, startY, false, forceHeal, speedOver); break; 
-        case 'LocatorSwarm': e = new Locator(x, startY, true, forceHeal, speedOver); break; 
-        case 'WandererLow': e = new Wanderer(x, startY, false, null, false, forceHeal, side); break; 
-        case 'WandererHigh': e = new Wanderer(x, startY, true, null, false, forceHeal, side); break; 
-        case 'WandererSwarm': e = new Wanderer(x, startY, false, Math.random() * Math.PI * 2, true, forceHeal, side); break; 
-        case 'Kamikaze': e = new Kamikaze(x, startY); break; 
-        case 'KamikazeSwarm': e = new Kamikaze(x, startY, 'swarm'); break; 
-        case 'KamikazeSpec': e = new Kamikaze(x, startY, 'special'); break; 
-        case 'ArcFlyer': e = new ArcFlyer(0, startY + 20, Math.random() > 0.5); break; 
-        case 'ArcFlyerSwarm': e = new ArcFlyer(0, startY + 20, Math.random() > 0.5, 0, true); break; 
-        case 'Turret': e = new Turret(x, startY, false, forceHeal, isDF); break; 
-        case 'TurretSwarm': e = new Turret(x, startY, true, forceHeal, isDF); break; 
-        case 'Tank': e = new Tank(x, startY); break; 
-        case 'TankSwarm': e = new Tank(x, startY, false, true); break;
+        case 'Locator': e = new Locator(x, y, false, forceHeal, speedOver); break;
+        case 'LocatorSwarm': e = new Locator(x, y, true, forceHeal, speedOver); break;
+        case 'WandererLow': e = new Wanderer(x, y, false, null, false, forceHeal, side); break;
+        case 'WandererHigh': e = new Wanderer(x, y, true, null, false, forceHeal, side); break;
+        case 'WandererSwarm': e = new Wanderer(x, y, false, options.phase !== undefined ? options.phase : Math.random() * TAU, true, forceHeal, side); break;
+        case 'Kamikaze': e = new Kamikaze(x, y); break;
+        case 'KamikazeSwarm': e = new Kamikaze(x, y, 'swarm'); break;
+        case 'KamikazeSpec': e = new Kamikaze(x, y, 'special'); break;
+        case 'ArcFlyer': e = new ArcFlyer(0, y + 20, options.isLeft !== undefined ? options.isLeft : Math.random() > 0.5, options.progress || 0); break;
+        case 'ArcFlyerSwarm': e = new ArcFlyer(0, y + 20, options.isLeft !== undefined ? options.isLeft : Math.random() > 0.5, options.progress || 0, true); break;
+        case 'Turret': e = new Turret(x, y, false, forceHeal, isDF); break;
+        case 'TurretSwarm': e = new Turret(x, y, true, forceHeal, isDF); break;
+        case 'Tank': e = new Tank(x, y); break;
+        case 'TankSwarm': e = new Tank(x, y, false, true); break;
     }
-    
-    if (e) { 
-        if (speedOver !== null && e.speed !== undefined) e.speed = speedOver; 
-        if (isDF) e.isDumbFire = true; 
-        if (forceBat) e.isBattery = true; 
-        if (fireInt !== null) { e.fireInterval = fireInt; e.shootTimer = fireInt; } 
-        enemies.push(e); 
+    if (!e) return null;
+    if (speedOver !== null && e.speed !== undefined) e.speed = speedOver;
+    if (forceBat && !forceHeal) e.isBattery = true;
+    if (fireInt !== null) { e.fireInterval = fireInt; e.shootTimer = Math.min(e.shootTimer, fireInt); }
+    if (options.elite) e.makeElite();
+    enemies.push(e);
+    return e;
+};
+
+// ═════════════════════ 关卡导演 ═════════════════════
+// —— 音乐谱面（霓虹幻灭）——
+const DirectorSystem = {
+    events: [], cursor: 0,
+    load(list) { this.events = (list || []).slice().sort((a, b) => a.time - b.time); this.cursor = 0; },
+    update(sec) {
+        while (this.cursor < this.events.length && sec >= this.events[this.cursor].time) { this.exec(this.events[this.cursor]); this.cursor++; }
+    },
+    exec(evt) {
+        if (evt.action === 'SPAWN') window.spawnEnemyByType(evt.type, evt.x !== undefined ? evt.x : rnd(40, width - 40), evt.options || {});
+        else if (evt.action === 'MESSAGE') { showSystemMessage(evt.text, evt.color || '#00e5ff'); triggerShake(2, 5); }
+        else if (evt.action === 'WAVE_TOAST') EventBus.emit('WAVE_STARTED', { name: evt.text.split('·').pop().trim(), kicker: evt.en || '', color: evt.color || '#ff2a55', isToast: true });
     }
 };
 
-// --- [9] UI 控制与屏幕切换 ---
-
-function showScreen(screenId) {
-    Object.values(screens).forEach(s => s.classList.remove('active')); 
-    
-    if (screenId) screens[screenId].classList.add('active');
-    
-    const inGameUIElements = [ui.topLeftCont, ui.sideBtns];
-    
-    if (screenId === 'start' || screenId === 'gameOver' || screenId === 'workshop') { 
-        inGameUIElements.forEach(el => { if (el) el.classList.add('hud-hidden'); }); 
-        if (ui.bossHpCont) ui.bossHpCont.style.opacity = 0; 
-        ui.waveToast.style.opacity = 0; 
-    } else { 
-        inGameUIElements.forEach(el => { if (el) el.classList.remove('hud-hidden'); }); 
-        if (isBossSpawned && ui.bossHpCont) ui.bossHpCont.style.opacity = 1; 
+function updateRhythmClock() {
+    const r = rhythm;
+    if (r.audio && !r.fallback) {
+        if (AudioSystem.isTrackPlaying()) { r.clock = AudioSystem.getTrackTime(); r.stall = 0; return; }
+        if (AudioSystem.trackEnded()) { r.fallback = true; }
+        else if (++r.stall > 45) { r.fallback = true; showSystemMessage('>> 音频不可用：切换到内部节拍器', '#ff9a3c'); }
+        else return; // 缓冲中，等待
     }
-
-    // 核心引擎层挂载：根据 UI 面板开闭自动派发音频滤波事件
-    if (screenId && ['settings', 'pause', 'shop', 'loadout', 'workshop'].includes(screenId)) {
-        EventBus.emit('UI_OPENED');
-    } else if (!screenId) { 
-        EventBus.emit('UI_CLOSED');
-    }
-
-    updateUIRects();
+    r.clock += 1 / 60;
 }
 
-function gameOver(title, isVictory) {
-    gameState = 'GAMEOVER'; 
-    EventBus.emit('SYS_LEVEL_EXITED'); 
-
-    let m = Math.floor(gameTimeSeconds / 60).toString().padStart(2, '0'); 
-    let s = (gameTimeSeconds % 60).toString().padStart(2, '0'); 
-    let fancyTitle = title; 
-    let isAbyssClear = isVictory && currentDifficulty === 3;
-    
-    const titleEl = document.getElementById('game-over-title'); 
-    titleEl.className = '';
-    
-    if (isAbyssClear) { 
-        fancyTitle = "ABYSS CLEARED"; 
-        titleEl.classList.add('abyss-clear-title'); 
-    } else { 
-        titleEl.style.color = isVictory ? "#00e676" : "#e60050"; 
-    }
-    
-    titleEl.innerText = fancyTitle; 
-    let extraText = isAbyssClear ? "<br><br><span style='color:#00b0ff'>[DATABASE UNLOCKED]</span>" : ""; 
-    ui.finalScore.innerHTML = `战绩结算: ${score} PTS<br>存活时间: ${m}:${s}${extraText}`;
-    
-    showScreen('gameOver');
+// —— 无尽导演（还原初代「导演点数」系统）——
+function getPlayerPowerScore() {
+    if (!player) return 0;
+    let p = (player.getStat('damage') - player.baseStats.damage) * 0.2;
+    if (player.eq('spread')) p += 5; if (player.eq('laser')) p += 10; if (player.eq('burst_core')) p += 3;
+    p += (player.upgrades.wingman || 0) * 2 + (player.upgrades.aoe || 0) * 2;
+    return isNaN(p) ? 0 : Math.max(0, p);
 }
 
-function initDifficultyUI() { 
-    if (unlockedDifficulty >= 2) document.getElementById('diff-nightmare').classList.remove('locked'); 
-    selectDifficulty(Math.min(currentDifficulty, unlockedDifficulty >= 2 ? 3 : 2)); 
-}
-
-function selectDifficulty(level) { 
-    if (level === 3 && unlockedDifficulty < 2) return; 
-    currentDifficulty = level; 
-    document.querySelectorAll('.diff-btn').forEach((btn, idx) => { 
-        if (idx === level) btn.classList.add('selected'); else btn.classList.remove('selected'); 
-    }); 
-    document.getElementById('diff-desc').innerText = DIFF_CONFIG[level].desc; 
-    if (level === 3) document.getElementById('diff-desc').style.color = '#ff1744'; 
-    else document.getElementById('diff-desc').style.color = '#ffeb3b'; 
-}
-
-function unlockNextDifficulty() { 
-    if (currentDifficulty >= 1 && unlockedDifficulty < 2) { 
-        unlockedDifficulty = 2; 
-        try { localStorage.setItem('pixelRogueUnlockedDiff', '2'); } catch (e) {} 
-    } 
-    if (currentDifficulty === 3) { 
-        abyssCleared = true; 
-        try { localStorage.setItem('pixelRogueAbyssCleared', 'true'); } catch (e) {} 
-    } 
-}
-
-function drawIndicator(color) { 
-    let ic = ui.indCvs.getContext('2d'); 
-    ic.clearRect(0, 0, 16, 16); 
-    ic.fillStyle = '#555'; ic.beginPath(); ic.arc(8, 8, 7, 0, Math.PI * 2); ic.fill(); 
-    ic.fillStyle = '#222'; ic.beginPath(); ic.arc(8, 8, 6, 0, Math.PI * 2); ic.fill(); 
-    ic.shadowBlur = 4; ic.shadowColor = color; ic.fillStyle = color; ic.beginPath(); ic.arc(8, 8, 4, 0, Math.PI * 2); ic.fill(); 
-    ic.shadowBlur = 0; ic.fillStyle = '#fff'; ic.fillRect(6, 5, 2, 2); 
-}
-
-function drawPixelButton(id, icon, progress, color) { 
-    let cvs = document.getElementById(id); 
-    if (!cvs) return; 
-    let ctx = cvs.getContext('2d'); 
-    ctx.clearRect(0, 0, 48, 48); 
-    ctx.fillStyle = '#111'; ctx.fillRect(4, 4, 40, 40); 
-    if (progress > 0) { 
-        ctx.fillStyle = color; 
-        ctx.globalAlpha = progress >= 1 ? 0.6 : 0.4; 
-        let fillH = Math.floor(40 * Math.min(1, progress)); 
-        ctx.fillRect(4, 44 - fillH, 40, fillH); 
-        ctx.globalAlpha = 1.0; 
-    } 
-    ctx.fillStyle = '#555'; ctx.fillRect(4, 0, 40, 4); ctx.fillRect(4, 44, 40, 4); ctx.fillRect(0, 4, 4, 40); ctx.fillRect(44, 4, 4, 40); 
-    ctx.fillRect(2, 2, 4, 4); ctx.fillRect(42, 2, 4, 4); ctx.fillRect(2, 42, 4, 4); ctx.fillRect(42, 42, 4, 4); 
-    
-    // 【L1 修复：白色的、尺寸与技能一致的原生像素加号】
-    if (icon === '+') {
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(22, 16, 4, 16); 
-        ctx.fillRect(16, 22, 16, 4); 
-    } else if (icon) {
-        ctx.drawImage(icon, 24 - icon.width / 2, 24 - icon.height / 2); 
-    }
-}
-
- 
-
-let offsetCanvas = document.getElementById('offsetCanvas'); 
-let offsetCtx = offsetCanvas.getContext('2d'); 
-let sensCanvas = document.getElementById('sensCanvas'); 
-let sensCtx = sensCanvas.getContext('2d');
-
-function setControlMode(mode) { 
-    config.controlMode = mode; 
-    document.getElementById('ctrl-mode-abs').classList.toggle('selected', mode === 'absolute'); 
-    document.getElementById('ctrl-mode-rel').classList.toggle('selected', mode === 'relative'); 
-    document.getElementById('settings-abs-ui').classList.toggle('ctrl-hidden', mode === 'relative'); 
-    document.getElementById('settings-rel-ui').classList.toggle('ctrl-hidden', mode === 'absolute'); 
-}
-
-function setTouchMode(mode) { 
-    config.touchMode = mode; 
-    document.getElementById('ctrl-touch-single').classList.toggle('selected', mode === 'single'); 
-    document.getElementById('ctrl-touch-multi').classList.toggle('selected', mode === 'multi'); 
-}
-
-function drawOffsetWidget() { 
-    offsetCtx.clearRect(0, 0, 80, 80); offsetCtx.beginPath(); offsetCtx.arc(40, 40, 35, 0, Math.PI * 2); 
-    offsetCtx.strokeStyle = '#444'; offsetCtx.lineWidth = 4; offsetCtx.stroke(); 
-    offsetCtx.beginPath(); 
-    let pct = Math.min(1, Math.max(0, config.controlOffsetY / 200)); 
-    offsetCtx.arc(40, 40, 35, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * pct)); 
-    offsetCtx.strokeStyle = '#00e676'; offsetCtx.stroke(); 
-    document.getElementById('offset-val').innerText = config.controlOffsetY; 
-}
-
-function drawSensWidget() { 
-    sensCtx.clearRect(0, 0, 80, 80); sensCtx.beginPath(); sensCtx.arc(40, 40, 35, 0, Math.PI * 2); 
-    sensCtx.strokeStyle = '#444'; sensCtx.lineWidth = 4; sensCtx.stroke(); 
-    sensCtx.beginPath(); 
-    let pct = Math.min(1, Math.max(0, (config.controlSens - 0.5) / 2.5)); 
-    sensCtx.arc(40, 40, 35, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * pct)); 
-    sensCtx.strokeStyle = '#ab47bc'; sensCtx.stroke(); 
-    document.getElementById('sens-val').innerText = config.controlSens.toFixed(1) + 'x'; 
-}
-
-function toggleSetting(key) { 
-    config[key] = !config[key]; 
-    ui.dmgBtn.innerText = `伤害飘字: ${config.dmgText ? '开' : '关'}`; 
-    ui.shakeBtn.innerText = `屏幕震动: ${config.shake ? '开' : '关'}`; 
-}
-
-function openSettings(fromState) { 
-    overlayHistory = fromState; 
-    gameState = 'SETTINGS'; 
-    document.getElementById('settings-sub-game').classList.add('ctrl-hidden'); 
-    document.getElementById('settings-sub-control').classList.add('ctrl-hidden'); 
-    document.getElementById('settings-main-list').classList.remove('ctrl-hidden'); 
-    document.getElementById('settings-title').innerText = "系统设置"; 
-    showScreen('settings'); 
-}
-
-function closeSettings() { 
-    gameState = overlayHistory; 
-    if (gameState === 'START') showScreen('start'); 
-    else if (gameState === 'PAUSED') showScreen('pause'); 
-    else showScreen(null); 
-}
-
-function enterSettingsSub(sub) { 
-    document.getElementById('settings-main-list').classList.add('ctrl-hidden'); 
-    document.getElementById('settings-sub-game').classList.add('ctrl-hidden'); 
-    document.getElementById('settings-sub-control').classList.add('ctrl-hidden'); 
-    document.getElementById('settings-sub-' + sub).classList.remove('ctrl-hidden'); 
-    document.getElementById('settings-title').innerText = (sub === 'control') ? "操控设定" : "系统与画面"; 
-    if (sub === 'control') { drawOffsetWidget(); drawSensWidget(); } 
-}
-
-function backToSettingsMain() { 
-    document.getElementById('settings-sub-game').classList.add('ctrl-hidden'); 
-    document.getElementById('settings-sub-control').classList.add('ctrl-hidden'); 
-    document.getElementById('settings-main-list').classList.remove('ctrl-hidden'); 
-    document.getElementById('settings-title').innerText = "系统设置"; 
-}
-
-function triggerShake(intensity, duration) { 
-    if (!config.shake) return; 
-    shakeIntensity = intensity; 
-    shakeTimer = duration; 
-}
-
-function showSystemMessage(msg, color) { 
-    ui.sysMessage.innerText = msg; 
-    ui.sysMessage.style.color = color; 
-    ui.sysMessage.style.opacity = 1; 
-    setTimeout(() => { ui.sysMessage.style.opacity = 0; }, 3000); 
-}
-
-function startEnding(type) {
-    if (endingState !== 'none') return;
-    endingState = type;
-    if (type === 'playerDead') { 
-        endingTimer = 120; 
-        createExplosion(player.x, player.y, '#00b0ff', 60); 
-        triggerShake(20, 30); 
-    } else if (type === 'bossDead') { 
-        endingTimer = 240; 
-        triggerShake(25, 240); 
-    }
-}
-
-// --- [10] 环境与星空 ---
-
-function initStars() {
-    stars = [];
-    const farColors = ['#0a0f24', '#120b1f', '#05111c'];
-    for (let i = 0; i < 50; i++) { 
-        stars.push({ x: Math.random() * width, y: Math.random() * height, speed: 0.1 + Math.random() * 0.1, size: 1, alpha: 0.15 + Math.random() * 0.15, color: farColors[Math.floor(Math.random() * farColors.length)], isStreaked: false }); 
-    }
-    const middleColors = ['#1a334d', '#2d1a4d'];
-    for (let i = 0; i < 20; i++) { 
-        stars.push({ x: Math.random() * width, y: Math.random() * height, speed: 0.4 + Math.random() * 0.2, size: 2, alpha: 0.25 + Math.random() * 0.15, color: middleColors[Math.floor(Math.random() * middleColors.length)], isStreaked: false }); 
-    }
-    const nearColors = ['#0088cc', '#6600cc'];
-    for (let i = 0; i < 6; i++) { 
-        stars.push({ x: Math.random() * width, y: Math.random() * height, speed: 2.0 + Math.random() * 1.0, streakWidth: 1, streakMultiplier: 1.5, alpha: 0.3 + Math.random() * 0.2, color: nearColors[Math.floor(Math.random() * nearColors.length)], isStreaked: true }); 
-    }
-}
-
-function updateAndDrawStars(ctx, isPlaying) {
-    stars.forEach(star => {
-        if (isPlaying && hitStopFrames <= 0) star.y += star.speed;
-        if (star.y > height) { star.y = 0; star.x = Math.random() * width; }
-        ctx.globalAlpha = star.alpha; 
-        ctx.fillStyle = star.color;
-        if (star.isStreaked) { 
-            ctx.fillRect(star.x, star.y, star.streakWidth, star.speed * star.streakMultiplier); 
-        } else if (star.size === 2) { 
-            ctx.fillRect(star.x, star.y, 1, 2); 
-        } else { 
-            ctx.fillRect(star.x, star.y, star.size, star.size); 
+function updateEndlessDirector() {
+    const cfg = getCassette().director, d = director, diff = DIFF_CONFIG[currentDifficulty];
+    if (levelFrames % 60 === 0) {
+        d.stateTimer++;
+        if (d.state === 'COOLDOWN') {
+            if (d.stateTimer > 15) { d.state = 'BUILDUP'; d.stateTimer = 0; showSystemMessage('>> 补给结束：敌军重新集结', '#ff9a3c'); }
+        } else if (d.stateTimer > 20 && Math.random() < cfg.supplyChance && gameTimeSeconds > 60 && !isBossSpawned) {
+            d.state = 'COOLDOWN'; d.stateTimer = 0;
+            d.healType = pick(['Locator', 'WandererLow', 'WandererHigh']);
+            d.points += 20;
+            EventBus.emit('WAVE_STARTED', { name: '补给波次', en: 'SUPPLY DROP', color: '#3dff8a', isToast: true, kicker: 'DIRECTOR', sub: '导演介入：抓紧修复' });
         }
-    });
-    ctx.globalAlpha = 1;
+        d.score = 1 + Math.pow(gameTimeSeconds / 60, 1.5) * 0.4 + getPlayerPowerScore() * 0.04;
+        if (!isBossSpawned && gameTimeSeconds >= d.nextBoss) {
+            d.bossTier++;
+            enemies.push(new BossScrapDominator(width / 2, -70, d.bossTier));
+        }
+        if (gameTimeSeconds > 0 && gameTimeSeconds % 60 === 0 && !isBossSpawned) { restockShop(); showSystemMessage('>> 黑市已补货', '#ff2a55'); }
+    }
+    if (isBossSpawned) return;
+    d.points += d.score * diff.spawnMod * cfg.rate / 60;
+    if (gameTimeSeconds < 10 && d.points < 2) d.points = 2;
+    const cap = Math.round(diff.maxEnemies * Math.min(1.6, 1 + gameTimeSeconds / 900));
+    if (levelFrames % 20 !== 0 || enemies.length >= cap) return;
+
+    if (d.state === 'COOLDOWN') {
+        const t = ENEMY_TYPES.find(t => t.type === d.healType);
+        if (t && d.points > t.weight) {
+            const e = window.spawnEnemyByType(d.healType, rnd(30, width - 30), { forceHeal: true, side: null });
+            if (e) { e.hp *= 2; e.maxHp *= 2; e.scale = 1.2; }
+            d.points -= t.weight;
+        }
+        return;
+    }
+    let pool = ENEMY_TYPES.filter(t => gameTimeSeconds >= t.unlockTime && d.points >= t.weight);
+    if (currentDifficulty === 0) pool = pool.filter(t => !t.type.includes('Swarm') && !t.type.includes('Spec'));
+    let purchases = 0;
+    while (pool.length && purchases < cfg.maxPurchasesPerTick && d.points > 0) {
+        let total = 0;
+        pool.forEach(t => { t.drawProb = 100 / t.weight; if (currentDifficulty >= 2 && t.type.includes('Swarm')) t.drawProb *= 3; total += t.drawProb; });
+        let roll = Math.random() * total, sel = null;
+        for (const t of pool) { roll -= t.drawProb; if (roll <= 0) { sel = t; break; } }
+        if (!sel) sel = pool[pool.length - 1];
+        spawnDirectorGroup(sel.type);
+        d.points -= sel.weight; purchases++;
+        pool = pool.filter(t => d.points >= t.weight);
+    }
 }
 
-// --- [11] 核心战斗函数 ---
+function spawnDirectorGroup(type) {
+    const x = rnd(30, width - 30), bx = clamp(x, 80, width - 80);
+    const S = (t, xx, o) => window.spawnEnemyByType(t, xx, o || {});
+    switch (type) {
+        case 'LocatorSwarm': {
+            const f = Math.floor(Math.random() * 3), sp = 1.6 + Math.random() * 0.4;
+            if (f === 0) [[0, 0], [-35, -35], [35, -35], [-70, -70], [70, -70]].forEach(([dx, dy]) => S(type, bx + dx, { y: -40 + dy, speedOverride: sp }));
+            else if (f === 1) for (let i = -2; i <= 2; i++) S(type, bx + i * 35, { speedOverride: sp });
+            else { let dir = Math.random() > 0.5 ? 1 : -1; if (bx + 140 * dir > width - 20 || bx + 140 * dir < 20) dir = -dir; for (let i = 0; i < 5; i++) S(type, bx + i * 35 * dir, { y: -40 - i * 35, speedOverride: sp }); }
+            break;
+        }
+        case 'WandererSwarm': { const ph = Math.random() * TAU, sd = Math.random() < 0.15 ? (Math.random() < 0.5 ? 'left' : 'right') : null; for (let i = 0; i < 4; i++) S(type, x, { y: -40 - i * 35, phase: ph, side: sd }); break; }
+        case 'KamikazeSwarm': { let dir = Math.random() > 0.5 ? 1 : -1; if (bx + 160 * dir > width - 20 || bx + 160 * dir < 20) dir = -dir; for (let i = 0; i < 5; i++) S(type, bx + i * 40 * dir, { y: -40 - i * 45 }); break; }
+        case 'ArcFlyerSwarm': { const l = Math.random() > 0.5; for (let i = 0; i < 3; i++) S(type, 0, { isLeft: l, progress: -0.15 * i, y: -20 }); break; }
+        case 'TurretSwarm': S(type, bx - 35); S(type, bx + 35); break;
+        default: {
+            const side = type.startsWith('Wanderer') ? (Math.random() < 0.15 ? (Math.random() < 0.5 ? 'left' : 'right') : null) : undefined;
+            const e = S(type, x, side !== undefined ? { side } : {});
+            if (e && gameTimeSeconds > 90 && e.weight >= 3 && Math.random() < 0.04 && !type.includes('Swarm')) e.makeElite();
+        }
+    }
+}
 
-function activateSkill() {
+// —— 标题画面演示（Attract Mode）——
+const Attract = {
+    t: 0, build: 0,
+    start() {
+        isAttract = true; currentDifficulty = currentDifficulty || 0;
+        resetWorld();
+        levelOverrides = {};
+        player = new Player(true); player.y = height * 0.78; player.targetY = player.y;
+        this.t = 0; this.build = 0; this.applyBuild();
+    },
+    applyBuild() {
+        const presets = [{ spread: 2, burst_core: 1 }, { laser: 1 }, { homing: 2, pierce: 2 }, { pulse: 3, high_explosive: 2 }, { spread: 3, homing: 1 }];
+        const p = presets[this.build % presets.length];
+        for (const id in player.equipment) { const e = player.equipment[id]; e.owned = !!p[id]; e.equipped = !!p[id]; e.level = p[id] || 0; }
+        player.upgrades.wingman = this.build % 2 ? 2 : 0;
+        player.upgrades.aoe = this.build % 3 === 2 ? 1 : 0;
+    },
+    update() {
+        this.t++;
+        if (this.t % 720 === 0) { this.build++; this.applyBuild(); }
+        if (this.t % 1500 === 600) { player.skillActiveTimer = 300; player.skillMaxTimer = 300; }
+        // 自动驾驶：追踪最近的敌机
+        let tgt = null, best = 1e9;
+        for (const e of enemies) { if (!e.active || e.y < 0 || e.y > player.y - 30) continue; const d = Math.abs(e.x - player.x) + (player.y - e.y) * 0.3; if (d < best) { best = d; tgt = e; } }
+        const tx = tgt ? tgt.x : width / 2 + Math.sin(this.t * 0.01) * 120;
+        player.targetX += (tx - player.targetX) * 0.05;
+        player.targetY = height * 0.76 + Math.sin(this.t * 0.017) * 40;
+        // 演示出怪
+        if (enemies.length < 16 && this.t % 38 === 0) {
+            const r = Math.random();
+            if (r < 0.42) window.spawnEnemyByType('Locator', rnd(30, width - 30), { speedOverride: 1.3 });
+            else if (r < 0.6) window.spawnEnemyByType('WandererLow', rnd(40, width - 40), { side: null });
+            else if (r < 0.7) window.spawnEnemyByType('Formation_V_Strike', rnd(100, width - 100));
+            else if (r < 0.8) window.spawnEnemyByType('ArcFlyer', 0, { y: rnd(-40, 40) });
+            else if (r < 0.9) window.spawnEnemyByType('LocatorSwarm', rnd(30, width - 30));
+            else window.spawnEnemyByType('Tank', rnd(60, width - 60));
+        }
+    }
+};
+
+// ═════════════════════ 商店 / 终端逻辑 ═════════════════════
+function itemAllowed(item, ignoreUnlock) {
+    const cas = getCassette(), list = cas.shopItems || 'ALL';
+    if (list !== 'ALL' && !list.includes(item.id)) return false;
+    if (list === 'ALL' && item.id === 'shock_amp') return false;
+    if (list === 'ALL' && !ignoreUnlock && !cas.ignoreUnlocks) {
+        if (gameTimeSeconds < (item.unlockTime || 0)) return false;
+        if (stats.ptSpent < (item.unlockPT || 0)) return false;
+    }
+    if (item.type === 'equip') { const e = player.equipment[item.id]; return !e || !e.owned || e.level < item.max; }
+    return item.max >= 999 || (player.upgrades[item.id] || 0) < item.max;
+}
+function getWeightedRandomItem(excludeIds) {
+    const avail = upgradePool.filter(it => !excludeIds.includes(it.id) && itemAllowed(it));
+    if (!avail.length) return null;
+    const w = it => (RARITY[it.rarity] ? RARITY[it.rarity].weight : 10);
+    let roll = Math.random() * avail.reduce((s, it) => s + w(it), 0);
+    for (const it of avail) { roll -= w(it); if (roll <= 0) return it; }
+    return avail[avail.length - 1];
+}
+function generateShopItems() {
+    const keep = currentShopItems.find(o => !o.soldOut && o.id === taggedItemId && itemAllowed(o, true));
+    const out = [], exclude = [];
+    if (keep) { out.push(keep); exclude.push(keep.id); }
+    while (out.length < 3) {
+        const it = getWeightedRandomItem(exclude);
+        if (!it) break;
+        out.push(it); exclude.push(it.id);
+    }
+    if (keep) { const idx = currentShopItems.findIndex(o => o.id === keep.id); if (idx > 0 && idx < out.length) { out.splice(0, 1); out.splice(idx, 0, keep); } }
+    currentShopItems = out;
+}
+function restockShop() { if (player && !player.demo) { generateShopItems(); if (gameState === 'TERMINAL') UI.renderTerminal(); } }
+function getShopCost(opt) {
+    const e = player.equipment[opt.id];
+    let base = opt.type === 'equip' ? (!e || !e.owned ? opt.initialCost : opt.cost + e.level * (opt.costStep || 0)) : opt.cost;
+    const diffMult = currentDifficulty === 3 ? 1.2 : 1.0;
+    return Math.round(base * diffMult * (1 + shopInflation / 100) * 10) / 10;
+}
+function refreshCost() { return Math.round(BASE_REFRESH_COST * (currentDifficulty === 3 ? 1.2 : 1) * 10) / 10; }
+function getTechCost(key) { const cfg = BLUE_TECH_TIERS[key], lv = player.techLevels[key] || 0; return Math.round(cfg.costs[lv] * (currentDifficulty === 3 ? 1.2 : 1) * 10) / 10; }
+function spend(cost) { player.pt = Math.max(0, Math.round((player.pt - cost) * 1000) / 1000); stats.ptSpent += cost; player.totalUpgradePoints = stats.ptSpent; }
+function denyBuy() { sfx('deny'); uiOffsets.pt.x += 8; }
+
+function buyShopItem(index) {
+    const opt = currentShopItems[index];
+    if (!opt || opt.soldOut || !player) return;
+    const cost = getShopCost(opt);
+    if (player.pt < cost) { denyBuy(); return; }
+    spend(cost);
+    stats.purchases++;
+    shopInflation += WORKSHOP.data.economy.inflation_growth;
+    if (opt.type === 'equip') {
+        const e = player.equipment[opt.id];
+        if (!e.owned) {
+            e.owned = true; e.level = 1;
+            if (player.usedSlots + e.slotCost <= player.maxSlots) e.equipped = true;
+            else showSystemMessage('>> 插槽不足：模块已入库，请在「装配」中调整', '#ff9a3c');
+        } else e.level++;
+        if (opt.id === 'hp_max' && e.equipped) player.hp += getHpMaxBoost(e.level) - getHpMaxBoost(e.level - 1);
+        if (opt.id === 'debt_protocol') { e.equipped = true; player.pt += 3; stats.ptEarned += 3; showSystemMessage('>> 恶魔契约生效：+3.0 PT，火力永久 -20%', '#ff2a55'); }
+    } else {
+        player.upgrades[opt.id] = (player.upgrades[opt.id] || 0) + 1;
+        if (opt.id === 'heal') { const a = player.heal(player.maxHp * 0.25); showSystemMessage(`>> 紧急修复：耐久 +${Math.round(a)}`, '#3dff8a'); }
+        if (opt.id === 'wingman') syncWingmen();
+    }
+    if (taggedItemId === opt.id) taggedItemId = null;
+    currentShopItems[index] = { soldOut: true, id: opt.id, name: opt.name, rarity: opt.rarity };
+    sfx('buy');
+    UI.renderTerminal();
+}
+function refreshShop() {
     if (!player) return;
+    const rc = refreshCost();
+    if (player.pt < rc) { denyBuy(); return; }
+    spend(rc);
+    shopInflation += WORKSHOP.data.economy.refresh_inflation;
+    generateShopItems();
+    sfx('refresh');
+    UI.renderTerminal();
+}
+function toggleTag(index) {
+    const opt = currentShopItems[index];
+    if (!opt || opt.soldOut) return;
+    taggedItemId = taggedItemId === opt.id ? null : opt.id;
+    sfx('click'); UI.renderTerminal();
+}
+function buyTech(key) {
+    const cfg = BLUE_TECH_TIERS[key], lv = player.techLevels[key] || 0;
+    if (!cfg || lv >= cfg.values.length) return;
+    const cost = getTechCost(key);
+    if (player.pt < cost) { denyBuy(); return; }
+    spend(cost);
+    const v = cfg.values[lv];
+    if (key === 'fireRate') player.sectorTech.inc_fireRate = v;
+    if (key === 'damage') player.sectorTech.flat_damage = v;
+    if (key === 'maxHp') { player.sectorTech.flat_maxHp = v; player.hp += v - (lv > 0 ? cfg.values[lv - 1] : 0); }
+    player.techLevels[key]++;
+    sfx('buy'); UI.renderTerminal();
+}
+function toggleEquip(id) {
+    const e = player.equipment[id];
+    if (!e || !e.owned) return;
+    if (e.equipped) {
+        if (e.canUnequip === false) { denyBuy(); showSystemMessage('>> 外置绑定模块，无法卸下', '#ff2a55'); return; }
+        e.equipped = false; sfx('unequip');
+        player.hp = Math.min(player.hp, player.maxHp);
+    } else {
+        if (player.usedSlots + e.slotCost > player.maxSlots) { denyBuy(); return; }
+        e.equipped = true; sfx('equip');
+    }
+    UI.renderTerminal();
+}
+function canAffordSomething() {
+    if (!player) return false;
+    for (const o of currentShopItems) if (!o.soldOut && player.pt >= getShopCost(o)) return true;
+    for (const k in BLUE_TECH_TIERS) { const lv = player.techLevels[k] || 0; if (lv < BLUE_TECH_TIERS[k].values.length && player.pt >= getTechCost(k)) return true; }
+    return false;
+}
+function syncWingmen() {
+    const n = player ? (player.upgrades.wingman || 0) : 0;
+    while (wingmen.length < n) wingmen.push(new Wingman(wingmen.length));
+    if (wingmen.length > n) wingmen.length = n;
+}
+
+// ═════════════════════ 技能：超载 OVERDRIVE ═════════════════════
+function activateSkill() {
+    if (!player || gameState !== 'PLAYING' || endingState !== 'none') return;
     if (player.skillEnergy >= player.maxSkillEnergy && player.skillCdTimer <= 0 && player.skillActiveTimer <= 0) {
         player.skillEnergy = 0;
-
-        let bonusFrames = (player.upgrades['skill_duration'] || 0) * 60;
-        player.skillActiveTimer = 600 + bonusFrames;
-
-        triggerShake(10, 10);
-        flashScreenTimer = 15;
-        flashScreenColor = '0, 229, 255';
-        wasSkillFull = false;
-
-        // 激活粒子圆环爆发
-        for (let i = 0; i < 20; i++) {
-            let angle = (Math.PI * 2 / 20) * i;
-            let spd = 4 + Math.random() * 4;
-            particles.push(new Particle(player.x, player.y, '#00e5ff',
-                Math.cos(angle) * spd, Math.sin(angle) * spd, 22));
-        }
-        // 外圈黄色粒子
-        for (let i = 0; i < 10; i++) {
-            let angle = (Math.PI * 2 / 10) * i + 0.15;
-            let spd = 2 + Math.random() * 2;
-            particles.push(new Particle(player.x, player.y, '#ffea00',
-                Math.cos(angle) * spd, Math.sin(angle) * spd, 30));
-        }
-
-        updateHUD();
+        const dur = 600 + (player.upgrades.skill_duration || 0) * 60;
+        player.skillActiveTimer = dur; player.skillMaxTimer = dur;
+        player.invincible = Math.max(player.invincible, 60);
+        stats.skills++;
+        // 清屏：敌弹化为金色碎片
+        for (const b of enemyBullets) if (b.active && particles.length < 380) particles.push(new Particle(b.x, b.y, '#ffd23f', (Math.random() - 0.5) * 3, -1 - Math.random() * 2, 20, 'spark'));
+        enemyBullets.length = 0;
+        effects.push(new RingFX(player.x, player.y, 260, '#00e5ff', 26, 5));
+        effects.push(new RingFX(player.x, player.y, 160, '#ffd23f', 20, 3));
+        effects.push(new FlashFX(player.x, player.y, 80, sprites.glowCyan, 16));
+        for (let i = 0; i < 24; i++) { const a = TAU / 24 * i, sp = 4 + Math.random() * 4; particles.push(new Particle(player.x, player.y, i % 3 ? '#00e5ff' : '#ffd23f', Math.cos(a) * sp, Math.sin(a) * sp, 24, 'spark')); }
+        triggerShake(10, 12); flashScreen('0,229,255', 0.35); hitStop(4);
+        sfx('skill');
+        UI.waveBanner({ name: '超载', en: 'OVERDRIVE', color: '#ffd23f', isToast: true, kicker: getCassette().mode === 'rhythm' ? 'ALL RAMS PERFECT' : 'CRIT +80% · RATE ×1.5' });
+        if (!tutorial.skill) { tutorial.skill = true; saveTutorial(); UI.clearHint(); }
     } else {
-        triggerShake(4, 4);
+        sfx('deny'); UI.shakeSkill(); uiOffsets.skill.x += 6;
     }
 }
 
-
-function applyElastic(obj, targetNode, type = 'hp') { 
-    if (obj.vx === undefined) { obj.vx = 0; obj.vy = 0; } 
-    let physConfig = WORKSHOP.data.physics; 
-    obj.vx += -obj.x * physConfig.hp_bounce_force; 
-    obj.vy += -obj.y * physConfig.hp_bounce_force; 
-    obj.vx *= physConfig.hp_damping; 
-    obj.vy *= physConfig.hp_damping; 
-    obj.x += obj.vx; obj.y += obj.vy; 
-    if (targetNode) targetNode.style.transform = `translate(${obj.x}px, ${obj.y}px)`; 
-}
-
-function updateHUD() {
-    if (!player) return;
-    let isFullNow = (player.skillEnergy >= player.maxSkillEnergy);
-    
-    if (isFullNow && !wasSkillFull && player.skillCdTimer <= 0) { 
-        let force = WORKSHOP.data.physics.skill_vibrate_force; 
-        uiOffsets.skill.x = (Math.random() > 0.5 ? 1 : -1) * force; 
-        uiOffsets.skill.y = (Math.random() > 0.5 ? 1 : -1) * force; 
-    }
-    
-    wasSkillFull = isFullNow; 
-    ui.ptVal.innerText = `${player.pt.toFixed(1)} PT`;
-    const hpPercent = Math.max(0, player.hp / player.getStat('maxHp')); 
-    let hpColor = '#e60050';
-    if (hpPercent > 0.7) hpColor = '#00e676'; 
-    else if (hpPercent > 0.4) hpColor = '#ffea00'; 
-    else if (hpPercent > 0.2) hpColor = '#ff9800';
-    
-    ui.hpVal.style.color = hpColor; 
-    ui.hpVal.innerText = `${Math.floor(player.hp)}%`;
-
-    let indColor = '#00e676'; 
-    let cassette = WORKSHOP.cassettes[currentLevel];
-    if (cassette && cassette.timeline) {
-        let st = cassette.state; 
-        let wave = cassette.timeline[st.currentWave];
-        if (wave) { 
-            if (wave.type === 'p0_rest') { 
-                let remain = wave.duration - st.waveTimer; 
-                indColor = (remain <= 4) ? '#ffea00' : '#00e676'; 
-            } else { 
-                indColor = '#ff1744'; 
-            } 
-        } else { 
-            indColor = isBossSpawned ? '#ff1744' : '#00e676'; 
+// ═════════════════════ 背景：星空 / 星云 / 霓虹网格 ═════════════════════
+const Background = {
+    stars: [], rocks: [], nebula: null, vignette: null, scroll: 0, NH: 1000,
+    build() {
+        // 像素化星云：低分辨率绘制后放大
+        const nw = 100, nh = 250, c = document.createElement('canvas'); c.width = nw; c.height = nh;
+        const g = c.getContext('2d');
+        const blobs = [[20, 40, 34, '180,92,255', 0.18], [80, 110, 40, '0,145,199', 0.16], [30, 170, 30, '255,42,85', 0.08], [70, 220, 36, '106,34,201', 0.16], [55, 10, 26, '0,229,255', 0.08]];
+        for (const [x, y, r, col, a] of blobs) for (const dy of [-nh, 0, nh]) {
+            const grd = g.createRadialGradient(x, y + dy, 0, x, y + dy, r);
+            grd.addColorStop(0, `rgba(${col},${a})`); grd.addColorStop(1, `rgba(${col},0)`);
+            g.fillStyle = grd; g.fillRect(0, 0, nw, nh);
         }
-    } else {
-        let isProtected = gameTimeSeconds < DIFF_CONFIG[currentDifficulty].protectionTime;
-        if (isProtected) indColor = '#00e5ff'; else indColor = '#ffea00';
-    }
-    
-    drawIndicator(indColor); 
-    updatePixelButtons();
-}
-
-function updatePixelButtons() {
-    if (!player) return;
-    let skProg = player.skillActiveTimer > 0 ? (player.skillActiveTimer / 600) : (player.skillCdTimer > 0 ? (1 - player.skillCdTimer / 900) : player.skillEnergy / player.maxSkillEnergy);
-    let ratio = player.skillEnergy / player.maxSkillEnergy;
-    let skColor;
-    if (player.skillActiveTimer > 0)     skColor = '#00e5ff';
-    else if (player.skillCdTimer > 0)    skColor = '#ff1744';
-    else if (ratio >= 1.0)               skColor = '#ffea00';
-    else if (ratio >= 0.6)               skColor = '#00e676';
-    else                                 skColor = '#00b0ff';
-    
-    drawPixelButton('skill-btn-cvs', sprites.i_skill, skProg, skColor); 
-    drawPixelButton('pause-btn-cvs', sprites.i_pause, 0, '#fff');
-    // [修改] 渲染终极统一入口 Terminal
-    drawPixelButton('terminal-btn-cvs', '+', 0, '#00e5ff'); 
-}
-
-const setupMultiTouchButtons = () => {
-    const btnMap = { 
-        'pause-btn-cvs': togglePause, 
-        'skill-btn-cvs': activateSkill, 
-        // [修改] 接入 Terminal 呼出逻辑
-        'terminal-btn-cvs': toggleTerminal 
-    };
-    for (let id in btnMap) { 
-        let el = document.getElementById(id); 
-        if (el) { 
-            el.onpointerdown = (e) => { e.preventDefault(); e.stopPropagation(); btnMap[id](); }; 
-        } 
+        // 有序抖动：让渐变呈现像素颗粒
+        const img = g.getImageData(0, 0, nw, nh), d = img.data, bayer = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+        for (let y = 0; y < nh; y++) for (let x = 0; x < nw; x++) {
+            const i = (y * nw + x) * 4, t = (bayer[(y % 4) * 4 + (x % 4)] / 16 - 0.5) * 18;
+            d[i + 3] = Math.max(0, Math.min(255, Math.round((d[i + 3] + t) / 12) * 12));
+        }
+        g.putImageData(img, 0, 0);
+        this.nebula = c; this.NH = nh * 4;
+        // 星点
+        this.stars = [];
+        const far = ['#2c3157', '#1b2a4a', '#2e1f4d'], mid = ['#4a5180', '#2b5f86', '#5b3a8c'], near = ['#a8f7ff', '#b9c1e6', '#e4c2ff'];
+        for (let i = 0; i < 70; i++) this.stars.push({ x: Math.random() * W, y: Math.random() * 940, sp: 0.15 + Math.random() * 0.1, s: 1, c: pick(far), tw: Math.random() * 6 });
+        for (let i = 0; i < 28; i++) this.stars.push({ x: Math.random() * W, y: Math.random() * 940, sp: 0.5 + Math.random() * 0.3, s: 2, c: pick(mid), tw: Math.random() * 6 });
+        for (let i = 0; i < 8; i++) this.stars.push({ x: Math.random() * W, y: Math.random() * 940, sp: 2.2 + Math.random(), s: 3, c: pick(near), tw: 0 });
+        this.rocks = [];
+        for (let i = 0; i < 4; i++) this.rocks.push({ x: Math.random() * W, y: Math.random() * 940, sp: 0.35 + Math.random() * 0.25, big: i % 2 === 0, r: Math.random() * TAU, vr: (Math.random() - 0.5) * 0.004 });
+        // 暗角
+        const v = document.createElement('canvas'); v.width = W; v.height = height;
+        const vg = v.getContext('2d'), rg = vg.createRadialGradient(W / 2, height / 2, Math.min(W, height) * 0.35, W / 2, height / 2, Math.max(W, height) * 0.62);
+        rg.addColorStop(0, 'rgba(255,42,85,0)'); rg.addColorStop(1, 'rgba(255,42,85,0.65)');
+        vg.fillStyle = rg; vg.fillRect(0, 0, W, height);
+        this.vignette = v;
+    },
+    speed() {
+        let s = 1;
+        if (player && player.skillActiveTimer > 0 && !isAttract) s = 3.2;
+        if (gameState !== 'PLAYING' && !isAttract) s = 0.25;
+        return s;
+    },
+    draw(g, moving) {
+        const neon = !isAttract && getCassette().mode === 'rhythm';
+        const sp = moving ? this.speed() : 0;
+        // 底色
+        const grd = g.createLinearGradient(0, 0, 0, height);
+        if (neon) { grd.addColorStop(0, '#12041f'); grd.addColorStop(1, '#05060f'); }
+        else { grd.addColorStop(0, '#070818'); grd.addColorStop(1, '#05060f'); }
+        g.fillStyle = grd; g.fillRect(0, 0, W, height);
+        // 星云
+        this.scroll = (this.scroll + 0.2 * sp) % this.NH;
+        g.globalAlpha = neon ? 0.5 : 1;
+        g.drawImage(this.nebula, 0, this.scroll - this.NH, W, this.NH);
+        g.drawImage(this.nebula, 0, this.scroll, W, this.NH);
+        g.globalAlpha = 1;
+        if (neon) this.drawGrid(g);
+        // 星点
+        for (const s of this.stars) {
+            s.y += s.sp * sp; if (s.y > height + 10) { s.y = -10; s.x = Math.random() * W; }
+            g.fillStyle = s.c;
+            if (s.s === 3) { g.globalAlpha = 0.7; g.fillRect(s.x, s.y, 1, 3 + s.sp * (sp > 1.5 ? 8 : 2)); }
+            else { g.globalAlpha = s.s === 1 ? 0.55 + Math.sin(frameCount * 0.05 + s.tw) * 0.3 : 0.9; g.fillRect(s.x, s.y, s.s === 2 ? 1 : 1, s.s === 2 ? 2 : 1); }
+        }
+        g.globalAlpha = 1;
+        // 远景陨石
+        if (!neon) for (const r of this.rocks) {
+            r.y += r.sp * sp; r.r += r.vr * sp; if (r.y > height + 40) { r.y = -40; r.x = Math.random() * W; }
+            const spr = r.big ? sprites.rock2 : sprites.rock1;
+            g.save(); g.translate(Math.round(r.x), Math.round(r.y)); g.rotate(Math.round(r.r / (Math.PI / 2)) * (Math.PI / 2)); g.drawImage(spr, -spr.width / 2, -spr.height / 2); g.restore();
+        }
+    },
+    // 霓虹幻灭：俯视网格随节拍脉冲
+    drawGrid(g) {
+        const cas = getCassette(), beat = 60 / (cas.bpm || 150), t = musicTime() - (cas.beatOffset || 0);
+        const ph = ((t % beat) + beat) % beat / beat, pulse = Math.pow(1 - ph, 3);
+        const bar = Math.floor(t / beat) % 4 === 0;
+        const step = 40, off = (t / beat) * step % step;
+        g.lineWidth = 1;
+        g.strokeStyle = `rgba(255,61,240,${0.1 + pulse * 0.28})`;
+        g.beginPath();
+        for (let y = -step + off; y < height; y += step) { g.moveTo(0, Math.round(y) + 0.5); g.lineTo(W, Math.round(y) + 0.5); }
+        g.stroke();
+        g.strokeStyle = `rgba(0,229,255,${0.08 + pulse * 0.2})`;
+        g.beginPath();
+        for (let x = 20; x < W; x += step) { g.moveTo(x + 0.5, 0); g.lineTo(x + 0.5, height); }
+        g.stroke();
+        if (bar && pulse > 0.05) {
+            g.strokeStyle = `rgba(255,210,63,${pulse * 0.35})`; g.lineWidth = 2;
+            g.beginPath(); g.arc(W / 2, height * 0.45, 40 + (1 - pulse) * 360, 0, TAU); g.stroke();
+        }
+        // 底部危险线（漏怪判定区）
+        g.fillStyle = `rgba(255,61,240,${0.25 + pulse * 0.35})`; g.fillRect(0, height - 3, W, 3);
     }
 };
 
+// ═════════════════════ 主循环 ═════════════════════
+let lastTs = 0, acc = 0, fpsT = 0, fpsN = 0, fps = 60;
+const STEP = 1000 / 60;
 
-// --- [12] 商店与背包逻辑 ---
-function getShopCost(opt) { 
-    let baseCst = (opt.type === 'equip' && !player.equipment[opt.id].owned) ? opt.initialCost : (opt.type === 'equip' ? opt.cost + player.equipment[opt.id].level * opt.costStep : opt.cost); 
-    let diffMult = currentDifficulty === 3 ? 1.2 : 1.0; 
-    let inflationMult = 1.0 + (shopInflation / 100.0); 
-    return parseFloat((baseCst * diffMult * inflationMult).toFixed(1)); 
+function frame(ts) {
+    requestAnimationFrame(frame);
+    if (!lastTs) lastTs = ts;
+    let dt = ts - lastTs; lastTs = ts;
+    if (dt > 250) dt = STEP;
+    acc += dt;
+    let n = 0;
+    while (acc >= STEP - 1.5 && n < 4) { tick(); acc -= STEP; n++; }
+    if (n >= 4) acc = 0;
+    if (acc < -STEP) acc = 0;
+    render();
+    fpsN++; if (ts - fpsT > 500) { fps = Math.round(fpsN * 1000 / (ts - fpsT)); fpsN = 0; fpsT = ts; }
 }
 
-function getWeightedRandomItem(excludeIds) { 
-    let cassette = WORKSHOP.cassettes[currentLevel] || WORKSHOP.cassettes['debug']; 
-    let shopItems = cassette.shopItems || 'ALL'; 
-    let availableItems = upgradePool.filter(item => { 
-        if (excludeIds.includes(item.id)) return false; 
-        if (item.id === 'repair' || item.id === 'emergency_repair') return false; 
-        if (shopItems !== 'ALL' && !shopItems.includes(item.id)) return false; 
-        if (shopItems === 'ALL') { 
-            if (player.totalUpgradePoints < item.unlockPT || gameTimeSeconds < item.unlockTime) return false; 
-        } 
-        if (item.type === 'equip') { 
-            if (!player.equipment[item.id] || !player.equipment[item.id].owned) return true; 
-            return player.equipment[item.id].level < item.max; 
-        } 
-        return (item.max === 999) ? true : ((player.upgrades[item.id] || 0) < item.max); 
-    }); 
-    
-    if (availableItems.length === 0) return null; 
-    
-    // 【架构级修复：绝对防御机制】如果 RARITY 字典读取失败，默认赋予 10 点权重，绝不崩溃
-    let totalWeight = availableItems.reduce((sum, item) => {
-        let w = (typeof RARITY !== 'undefined' && RARITY[item.rarity]) ? RARITY[item.rarity].weight : 10;
-        return sum + w;
-    }, 0); 
-    
-    let roll = Math.random() * totalWeight; 
-    let weightSum = 0; 
-    for (let item of availableItems) { 
-        let w = (typeof RARITY !== 'undefined' && RARITY[item.rarity]) ? RARITY[item.rarity].weight : 10;
-        weightSum += w; 
-        if (roll <= weightSum) return item; 
-    } 
-    return availableItems[availableItems.length - 1]; 
-}
+function tick() {
+    frameCount++;
+    Input.poll();
+    if (gameState === 'BOOT') return;
+    const live = gameState === 'PLAYING' || (gameState === 'TITLE' && isAttract);
+    if (!live) { if (gameState === 'RESULTS') updateWorld(false); return; }
+    if (hitStopFrames > 0) { hitStopFrames--; return; }
+    if (isAttract) { Attract.update(); updateWorld(true); return; }
 
-
-
-
-function generateShopItems() { 
-    currentShopItems = []; 
-    let excludeIds = []; 
-    for (let i = 0; i < 3; i++) { 
-        let item = getWeightedRandomItem(excludeIds); 
-        if (item) { 
-            currentShopItems.push(item); 
-            if (item.max !== 999) excludeIds.push(item.id); 
-        } 
-    } 
-}
-
-function openShop() { 
-    gameState = 'SHOP'; 
-    if (currentShopItems.length === 0) generateShopItems(); 
-    renderShopCards(); 
-    showScreen('shop'); 
-}
-
-function closeShop() { 
-    gameState = 'PLAYING'; 
-    showScreen(null); 
-}
-
-function openLoadout(fromState) { 
-    overlayHistory = fromState; 
-    gameState = 'LOADOUT'; 
-    renderLoadout(); 
-    showScreen('loadout'); 
-}
-
-function closeLoadout() { 
-    gameState = overlayHistory; 
-    if (gameState === 'PLAYING') showScreen(null); 
-    else showScreen(overlayHistory.toLowerCase()); 
-}
-
-function createIconCvs(id) { 
-    let iconCvs = document.createElement('canvas'); 
-    iconCvs.width = 12; iconCvs.height = 12; 
-    iconCvs.getContext('2d').drawImage(sprites.eqIcons[id] || sprites.eqIcons['default'], 0, 0); 
-    return iconCvs; 
-}
-
-function renderLoadout() { 
-    ui.loadoutSlotsText.innerText = `${player.usedSlots} / ${player.maxSlots}`; 
-    ui.coreSlotsGrid.innerHTML = ''; 
-    ui.extSlotsGrid.innerHTML = ''; 
-    ui.inventoryList.innerHTML = ''; 
-    let renderedCoreSlots = 0; 
-    let hasInv = false; 
-    
-    for (let id in player.equipment) { 
-        let eq = player.equipment[id]; 
-        if (!eq.owned) continue; 
-        
-        if (eq.equipped) { 
-            let chip = document.createElement('div'); 
-            let isLocked = eq.canUnequip === false; 
-            chip.className = `equip-chip ${eq.slotCost > 0 ? 'core-chip' : 'ext-chip'} ${isLocked ? 'locked-chip' : ''}`; 
-            chip.innerHTML = `<span style="font-size:8px; color:#fff">${eq.name} Lv.${eq.level}</span>`; 
-            chip.onclick = function () { toggleEquipment(id); }; 
-            
-            if (eq.slotCost > 0) { 
-                ui.coreSlotsGrid.appendChild(chip); 
-                renderedCoreSlots += eq.slotCost; 
-            } else { 
-                ui.extSlotsGrid.appendChild(chip); 
-            } 
-        } else { 
-            hasInv = true; 
-            let card = document.createElement('div'); 
-            card.className = 'upgrade-card equip-inactive'; 
-            card.innerHTML = `<div class="card-title">${eq.name}</div>`; 
-            card.onclick = function () { toggleEquipment(id); }; 
-            ui.inventoryList.appendChild(card); 
-        } 
-    } 
-}
-
-function toggleEquipment(id) { 
-    let eq = player.equipment[id]; 
-    if (eq.equipped) { 
-        if (!eq.canUnequip) { triggerShake(4, 4); return; } 
-        eq.equipped = false; 
-        player.usedSlots -= eq.slotCost; 
-    } else { 
-        if (player.usedSlots + eq.slotCost <= player.maxSlots) { 
-            eq.equipped = true; 
-            player.usedSlots += eq.slotCost; 
-        } else { 
-            triggerShake(4, 4); 
-            return; 
-        } 
-    } 
-    renderLoadout(); 
-    updateHUD(); 
-}
-
-function renderShopCards() {
-    ui.shopPts.innerText = player.pt.toFixed(1);
-    ui.shopCards.innerHTML = '';
-    currentShopItems.forEach((opt, i) => {
-        if (opt.soldOut) {
-            ui.shopCards.innerHTML += `<div class="upgrade-card disabled" style="opacity:0.25;justify-content:center;">
-                <div style="font-family:'Press Start 2P',monospace;font-size:8px;color:#444;">— 已售出 —</div></div>`;
-            return;
-        }
-        let itemCost = getShopCost(opt);
-        let canBuy = player.pt >= itemCost;
-        let rDef = (typeof RARITY !== 'undefined' && RARITY[opt.rarity]) ? RARITY[opt.rarity] : { color: '#fff', name: '' };
-        let icon = getItemIcon(opt.id);
-        let lvText = opt.type === 'equip'
-            ? `Lv.${(player.equipment[opt.id] && player.equipment[opt.id].owned) ? player.equipment[opt.id].level : 0}/${opt.max || '?'}`
-            : (opt.max && opt.max < 999 ? `${(player.upgrades[opt.id]||0)}/${opt.max}` : '');
-        const el = document.createElement('div');
-        el.className = `upgrade-card ${canBuy ? '' : 'disabled'}`;
-        el.style.borderColor = rDef.color + '55';
-        el.innerHTML = `
-            <div class="card-item-icon">${icon}</div>
-            <div class="card-info">
-                <div class="card-title">
-                    <span style="color:${rDef.color}">${opt.name}</span>
-                    <span class="card-rarity" style="color:${rDef.color};border-color:${rDef.color};">${rDef.name || opt.rarity || ''}</span>
-                </div>
-                ${opt.desc ? `<div class="card-desc">${opt.desc}</div>` : ''}
-            </div>
-            <div class="card-cost-box">
-                <div class="card-cost" style="color:${canBuy ? '#ffea00' : '#555'}">${itemCost.toFixed(1)}</div>
-                <div class="card-cost-label">PT</div>
-                <div class="card-max">${lvText}</div>
-            </div>`;
-        el.onclick = () => { if (canBuy) buyUpgrade(i); };
-        ui.shopCards.appendChild(el);
-    });
-}
-
-function refreshShop() { 
-    let rc = BASE_REFRESH_COST; 
-    if (player.pt >= rc) { 
-        player.pt -= rc; 
-        shopInflation += WORKSHOP.data.economy.refresh_inflation; 
-        generateShopItems(); 
-        renderShopCards(); 
-    } 
-}
-
-function buyUpgrade(index) { 
-    let opt = currentShopItems[index]; 
-    if (!opt || opt.soldOut) return;
-    
-    let cost = getShopCost(opt); 
-    if (player.pt >= cost) { 
-        player.pt -= cost; 
-        if (opt.type === 'equip') { 
-            if (!player.equipment[opt.id].owned) { 
-                player.equipment[opt.id].owned = true; 
-                player.equipment[opt.id].level = 1; 
-                if (player.usedSlots + player.equipment[opt.id].slotCost <= player.maxSlots) {
-                    player.equipment[opt.id].equipped = true;
-                    player.usedSlots += player.equipment[opt.id].slotCost;
-                }
-            } else { 
-                player.equipment[opt.id].level++; 
-            } 
-        } else { 
-            player.upgrades[opt.id] = (player.upgrades[opt.id] || 0) + 1; 
-        } 
-        
-        // [L1 经济学修复：买完后标记为售罄，绝不免费自动补货]
-        currentShopItems[index] = { soldOut: true };
-        
-        switchTerminalTab('shop'); 
-        updateHUD(); 
-    } 
-}
-
-
-function getPlayerPowerScore() { 
-    let power = (player.damage * (player.equipment['debt_protocol'].equipped ? 0.8 : 1.0) - 12) * 0.2; 
-    if(player.equipment.speed.equipped) power += 3; 
-    if(player.equipment.spread.equipped) power += 5; 
-    if(player.equipment.laser.equipped) power += 10; 
-    return isNaN(power) ? 0 : Math.max(0, power); 
-}
-
-// --- [13] 关卡导演逻辑 ---
-
-function doDirectorSpawns(sec) {
-    let maxE = DIFF_CONFIG[currentDifficulty].maxEnemies;
-    if (enemies.length >= maxE) return;
-}
-
-function updateDifficultyMetrics() {
-    if (frameCount % 60 === 0) {
-        gameTimeSeconds++;
-        levelHpMultiplier = 1 + Math.pow(gameTimeSeconds / 100, 1.2) * 0.5;
-        if (shopInflation > 0) shopInflation = Math.max(0, shopInflation - WORKSHOP.data.economy.cooling_rate);
-    }
-}
-
-// --- [14] 输入处理与主循环 ---
-
-let widgetDragging = null; 
-let lastTouchX = 0, lastTouchY = 0;
-
-document.getElementById('offset-widget').addEventListener('touchstart', e => { 
-    widgetDragging = 'offset'; lastTouchX = e.touches[0].clientX; lastTouchY = e.touches[0].clientY; e.preventDefault(); 
-}, {passive: false});
-
-document.getElementById('sens-widget').addEventListener('touchstart', e => { 
-    widgetDragging = 'sens'; lastTouchX = e.touches[0].clientX; lastTouchY = e.touches[0].clientY; e.preventDefault(); 
-}, {passive: false});
-
-window.addEventListener('touchmove', e => {
-    if (!widgetDragging) return;
-    let dx = e.touches[0].clientX - lastTouchX; 
-    let dy = lastTouchY - e.touches[0].clientY; 
-    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
-        let valChange = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : -1) : (dy > 0 ? 1 : -1);
-        if (widgetDragging === 'offset') { 
-            config.controlOffsetY = Math.max(0, Math.min(200, config.controlOffsetY + valChange * 2)); 
-            drawOffsetWidget(); 
-        } else if (widgetDragging === 'sens') { 
-            config.controlSens = Math.max(0.5, Math.min(3.0, config.controlSens + valChange * 0.1)); 
-            drawSensWidget(); 
-        }
-        lastTouchX = e.touches[0].clientX; 
-        lastTouchY = e.touches[0].clientY;
-    }
-}, {passive: false});
-
-window.addEventListener('touchend', () => widgetDragging = null);
-
-let isTouchActive = false; let shipTouchId = null; let touchStartX = 0; let touchStartY = 0;
-
-function handleTouchStart(e) {
-    if (gameState !== 'PLAYING' || endingState !== 'none') return;
-    if (config.touchMode === 'multi') {
-        for(let i=0; i<e.changedTouches.length; i++) {
-            let touch = e.changedTouches[i];
-            if (shipTouchId === null) {
-                shipTouchId = touch.identifier;
-                isTouchActive = true;
-                touchStartX = touch.clientX;
-                touchStartY = touch.clientY;
-                if (config.controlMode === 'absolute') { 
-                    player.targetX = touchStartX; 
-                    player.targetY = touchStartY - config.controlOffsetY; 
-                }
-                break;
-            }
-        }
-    } else {
-        isTouchActive = true; touchStartX = e.touches[0].clientX; touchStartY = e.touches[0].clientY;
-        if (config.controlMode === 'absolute') { 
-            player.targetX = touchStartX; 
-            player.targetY = touchStartY - config.controlOffsetY; 
+    // —— 关卡时间与导演 ——
+    if (endingState === 'none') {
+        levelFrames++;
+        if (rhythm) { updateRhythmClock(); gameTimeSeconds = Math.floor(rhythm.clock); }
+        else gameTimeSeconds = Math.floor(levelFrames / 60);
+        const cas = getCassette();
+        if (cas.mode === 'campaign' && cas.script) cas.script(gameTimeSeconds, levelFrames);
+        else if (cas.mode === 'rhythm') { DirectorSystem.update(rhythm.clock); checkRhythmEnd(cas); }
+        else if (cas.mode === 'endless') updateEndlessDirector();
+        if (levelFrames % 60 === 0) {
+            const sc = WORKSHOP.data.scaling || { hpDiv: 100, hpPow: 1.2, hpMul: 0.4 };
+            levelHpMultiplier = 1 + Math.pow(gameTimeSeconds / sc.hpDiv, sc.hpPow) * sc.hpMul;
+            if (shopInflation > 0) shopInflation = Math.max(0, shopInflation - WORKSHOP.data.economy.cooling_rate);
+            Tutorial.tick();
         }
     }
+    // —— 技能计时 ——
+    if (player.skillActiveTimer > 0) {
+        if (--player.skillActiveTimer === 0) {
+            player.skillCdTimer = Math.round(600 * (1 - Math.min(0.45, (player.upgrades.skill_cd || 0) * 0.15)));
+            sfx('skillEnd');
+        }
+    } else if (player.skillCdTimer > 0) player.skillCdTimer--;
+    else if (endingState === 'none') gainSkillEnergy(0.035);
+    const full = player.skillEnergy >= player.maxSkillEnergy && player.skillCdTimer <= 0 && player.skillActiveTimer <= 0;
+    if (full && !wasSkillFull) {
+        sfx('skillReady'); uiOffsets.skill.vy -= 8;
+        if (!tutorial.skill) UI.hint(isTouchDevice ? '能量充满！点击右下角<b>超载</b>按钮' : '能量充满！按 <b>空格</b> 释放「超载」', 5000);
+    }
+    wasSkillFull = full;
+    if (comboTimer > 0 && --comboTimer === 0) comboCount = 0;
+
+    updateWorld(true);
+    if (endingState !== 'none') updateEnding();
+
+    // 低耐久心跳
+    if (player.hp > 0 && player.hp / player.maxHp < 0.3 && endingState === 'none') { if (++heartbeatT % 50 === 0) sfx('heartbeat'); } else heartbeatT = 0;
 }
 
-function handleTouchMove(e) {
-    if (!isTouchActive || gameState !== 'PLAYING' || endingState !== 'none') return;
-    let clientX, clientY;
-    if (config.touchMode === 'multi') {
-        let found = false;
-        for(let i=0; i<e.changedTouches.length; i++) {
-            if (e.changedTouches[i].identifier === shipTouchId) { 
-                clientX = e.changedTouches[i].clientX; clientY = e.changedTouches[i].clientY; found = true; break; 
-            }
-        }
-        if (!found) return; 
-    } else { 
-        clientX = e.touches[0].clientX; clientY = e.touches[0].clientY; 
-    }
-    
-    if (config.controlMode === 'absolute') {
-        player.targetX = clientX; player.targetY = clientY - config.controlOffsetY;
-    } else {
-        let dx = clientX - touchStartX; let dy = clientY - touchStartY;
-        player.targetX += dx * config.controlSens; player.targetY += dy * config.controlSens;
-        touchStartX = clientX; touchStartY = clientY;
-    }
+function updateWorld(active) {
+    const alive = player && (player.hp > 0 || player.demo) && endingState !== 'playerDead';
+    if (active && alive) { player.update(); syncWingmen(); for (const w of wingmen) w.update(); }
+    for (const b of bullets) b.update();
+    for (const e of enemies) if (e.active) e.update();
+    for (const b of enemyBullets) b.update();
+    for (const it of items) it.update();
+    for (const p of particles) p.update();
+    for (const f of effects) f.update();
+    for (const t of floatingTexts) t.update();
+    if (pendingFX.length) { const now = frameCount; pendingFX = pendingFX.filter(p => { if (now >= p.at) { p.fn(); return false; } return true; }); }
+    collide();
+    bullets = bullets.filter(b => b.active);
+    enemies = enemies.filter(e => e.active);
+    enemyBullets = enemyBullets.filter(b => b.active);
+    items = items.filter(i => i.active);
+    particles = particles.filter(p => p.active);
+    effects = effects.filter(f => f.active);
+    floatingTexts = floatingTexts.filter(t => t.active);
+    if (bossRef && !bossRef.active && endingState !== 'bossDead') bossRef = null;
 }
 
-function handleTouchEnd(e) {
-    if (config.touchMode === 'multi') {
-        for(let i=0; i<e.changedTouches.length; i++) {
-            if (e.changedTouches[i].identifier === shipTouchId) { shipTouchId = null; isTouchActive = false; break; }
-        }
-    } else { 
-        if (e.touches.length === 0) { isTouchActive = false; } 
-    }
-}
-
-let lastFrameTime = 0;
-const FPS_INTERVAL = 1000 / 60;
-
-function loop(timestamp) {
-    requestAnimationFrame(loop);
-    if (!lastFrameTime) lastFrameTime = timestamp;
-    let dt = timestamp - lastFrameTime;
-    if (dt < FPS_INTERVAL) return;
-    lastFrameTime = timestamp - (dt % FPS_INTERVAL);
-
-    if (gameState === 'START' || gameState === 'SETTINGS' || gameState === 'WORKSHOP') {
-        ctx.fillStyle = '#050510'; ctx.fillRect(0, 0, width, height); updateAndDrawStars(ctx, true); return;
-    }
-
-    if (gameState === 'GAMEOVER') {
-        ctx.fillStyle = '#050510'; ctx.fillRect(0, 0, width, height); updateAndDrawStars(ctx, false);
-        if(player && player.hp > 0) player.draw(ctx);
-        processGroup(enemies, false); processGroup(particles, false); return;
-    }
-
-    const isPlaying = (gameState === 'PLAYING');
-    ctx.fillStyle = '#050510'; ctx.fillRect(0, 0, width, height); updateAndDrawStars(ctx, isPlaying);
-
-    ctx.save();
-    if (shakeTimer > 0) {
-        let dx = (Math.random() - 0.5) * shakeIntensity; let dy = (Math.random() - 0.5) * shakeIntensity;
-        ctx.translate(dx, dy);
-        if (isPlaying) shakeTimer--;
-    }
-
-    if (isPlaying && hitStopFrames > 0) {
-        hitStopFrames--;
-    } else if (isPlaying) {
-        frameCount++;
-        if (player && player.hp > 0 && endingState !== 'playerDead') player.update();
-
-        // === [绝对音频时钟与导演系统] ===
-                // === [绝对音频时钟与导演系统] ===
-        if (endingState === 'none') {
-            let sec = (typeof AudioSystem !== 'undefined' && AudioSystem.getTrackTime() > 0) 
-                      ? AudioSystem.getTrackTime() 
-                      : (gameTimeSeconds + (frameCount % 60) / 60);
-            
-            gameTimeSeconds = Math.floor(sec);
-
-            if (frameCount % 60 === 0) {
-                levelHpMultiplier = 1 + Math.pow(sec / 100, 1.2) * 0.5;
-                if (shopInflation > 0) shopInflation = Math.max(0, shopInflation - WORKSHOP.data.economy.cooling_rate);
-            }
-
-            // 【修复：重新声明 cassette 变量，供后续逻辑读取】
-            let cassette = WORKSHOP.cassettes[currentLevel] || WORKSHOP.cassettes['debug'];
-
-            // 高精度读谱器接管战场
-            if (typeof DirectorSystem !== 'undefined') {
-                DirectorSystem.update(sec);
-            }
-            
-            // 极简视觉律动引擎
-            let currentBPM = (cassette && cassette.bpm) ? cassette.bpm : 120; 
-            let beatInterval = 60 / currentBPM;
-            let beat = (sec % beatInterval) / beatInterval;
-            ctx.globalAlpha = 0.8 + 0.2 * (1 - beat);
-        }
-
-
-        if (player) {
-            if (player.skillActiveTimer > 0) {
-                player.skillActiveTimer--;
-                if (player.skillActiveTimer <= 0) {
-                    // skill_cd 缩减：每级冷却 -15%
-                    let cdReduction = 1.0 - Math.min(0.45, (player.upgrades.skill_cd || 0) * 0.15);
-                    player.skillCdTimer = Math.round(900 * cdReduction);
-                    // 技能结束时的短暂红色提示
-                    flashScreenTimer = 8;
-                    flashScreenColor = '255, 100, 0';
-                    triggerShake(4, 4);
-                }
-            } else if (player.skillCdTimer > 0) { player.skillCdTimer--; }
-        }
-
-        applyElastic(uiOffsets.hp, ui.hpVal, 'hp'); applyElastic(uiOffsets.skill, document.getElementById('skill-btn-cvs'), 'skill');
-        if (frameCount % 10 === 0) updateHUD();
-
-        bullets.forEach(b => {
-            if (!b.active) return;
-            enemies.forEach(e => {
-                if (!e.active || e.hp <= 0) return;
-                let r_w = e.w * e.scale; let r_h = e.h * e.scale;
-                if (!b.hitEnemies.has(e) && Math.abs(b.x - e.x) < (b.w/2 + r_w/2 + 6) && Math.abs(b.y - e.y) < (b.h/2 + r_h/2 + 6)) {
-                    let isCrit = Math.random() < b.critRate;
-                    let curDmg = b.damage * Math.pow(b.pierceRetain, b.hitEnemies.size);
-                    let finalDmg = isCrit ? curDmg * b.critDamage : curDmg;
-                    e.takeDamage(finalDmg, true, isCrit, 'bullet');
-                    b.hitEnemies.add(e);
-                    if (player.upgrades && player.upgrades.aoe > 0) triggerAOE(e.x, e.y);
-                    // afterburn：命中后有概率留下燃烧AOE（小范围持续伤害）
-                    if (player.upgrades && player.upgrades.afterburn > 0 && Math.random() < 0.25 * player.upgrades.afterburn) {
-                        triggerAOE(e.x, e.y, player.getStat('damage') * 0.3, 28);
-                    }
-                    if (b.hitEnemies.size > b.pierceCount) {
-                        b.active = false;
-                        if(!player.upgrades || player.upgrades.aoe === 0) particles.push(new Particle(b.x, b.y, isCrit ? '#ffea00' : '#ffffff', (Math.random()-0.5)*4, (Math.random()-0.5)*4, 6));
-                    }
-                }
-            });
-        });
-
-        if (player && player.upgrades && player.upgrades.wingman > 0 && player.hp > 0 && endingState !== 'playerDead') {
-            let wTime = frameCount * 0.05;
-            for (let i = 0; i < player.upgrades.wingman; i++) {
-                let angle = wTime + (i * Math.PI * 2 / player.upgrades.wingman);
-                let wx = player.x + Math.cos(angle) * 35; let wy = player.y + Math.sin(angle) * 35;
-                ctx.fillStyle = '#ffea00'; ctx.fillRect(wx - 2, wy - 2, 4, 4);
-                if (frameCount % 45 === 0) { bullets.push(new Bullet(wx, wy, 0, -18, 2, 8, player.damage * 0.4, 0, 1, player.critRate, player.critDamage, '#ffea00')); }
-            }
-        }
-    }
-
-    if (player && player.hp > 0 && endingState !== 'playerDead') player.draw(ctx);
-    ctx.globalAlpha = 1.0; 
-    
-    processGroup(aoeEffects, isPlaying); processGroup(items, isPlaying); processGroup(bullets, isPlaying); processGroup(enemyBullets, isPlaying); processGroup(enemies, isPlaying); processGroup(particles, isPlaying); processGroup(floatingTexts, isPlaying);
-
-    // === [生死结算状态机：之前被遗漏覆盖的区域] ===
-    if (isPlaying && endingState !== 'none') {
-        endingTimer--;
-        if (endingState === 'bossDead') {
-            if (endingTimer % 15 === 0 && endingTimer > 60 && enemies[0]) {
-                let bx = enemies[0].x + (Math.random()-0.5)*150; let by = enemies[0].y + (Math.random()-0.5)*100;
-                createExplosion(bx, by, '#ff1744', 40); triggerShake(15, 10);
-            }
-            if (endingTimer === 60 && enemies[0]) {
-                createExplosion(enemies[0].x, enemies[0].y, '#ffffff', 200);
-                flashScreenTimer = 30; flashScreenColor = '255,255,255'; enemies = []; ui.bossHpCont.style.opacity = 0;
-            }
-        }
-        if (endingTimer <= 0) {
-            if (endingState === 'playerDead') gameOver('连接丢失', false);
-            else if (endingState === 'bossDead') { unlockNextDifficulty(); gameOver('区域清剿完成！', true); }
-            endingState = 'none';
-        }
-    }
-
-    if (flashScreenTimer > 0) { ctx.fillStyle = `rgba(${flashScreenColor}, ${flashScreenTimer * 0.05})`; ctx.fillRect(0, 0, width, height); if (isPlaying) flashScreenTimer--; }
-
-    if (comboCount > 1 || comboTimer > 0) {
-        ctx.save();
-        let color = comboCount >= 200 ? '#e60050' : (comboCount >= 100 ? '#ffea00' : '#00b0ff');
-        ctx.fillStyle = color; ctx.globalAlpha = Math.min(1, comboTimer / 30);
-        let scale = 1 + (comboTimer / maxComboTimer) * 0.3; if (comboCount >= 100) scale += Math.sin(frameCount * 0.3) * 0.15;
-        ctx.translate(width - 20, 85); ctx.scale(scale, scale);
-        ctx.font = '10px "Press Start 2P", "DotGothic16", monospace'; ctx.textAlign = 'right'; ctx.fillText(comboCount + 'X', 0, 0);
-        ctx.restore();
-        if (isPlaying && hitStopFrames <= 0) { comboTimer--; if (comboTimer <= 0) comboCount = 0; }
-    }
-    ctx.restore();
-}
-
-
-function processGroup(group, isPlaying) {
-    for (let i = group.length - 1; i >= 0; i--) {
-        let ent = group[i];
-        if (isPlaying && hitStopFrames <= 0) ent.update();
-        ent.draw(ctx);
-        if (!ent.active) group.splice(i, 1);
-    }
-}
-
-function resize() { 
-    width = window.innerWidth; 
-    height = window.innerHeight; 
-    canvas.width = width; 
-    canvas.height = height; 
-    ctx.imageSmoothingEnabled = false; 
-    updateUIRects(); 
-}
-// --- [新增] 战术终端逻辑 ---
-function toggleTerminal() {
-    let terminalEl = document.getElementById('tactical-terminal');
-    if (gameState === 'PLAYING') {
-        gameState = 'TERMINAL';
-        terminalEl.classList.remove('hud-hidden');
-        EventBus.emit('UI_OPENED'); 
-        switchTerminalTab('shop');  
-    } else if (gameState === 'TERMINAL') {
-        gameState = 'PLAYING';
-        terminalEl.classList.add('hud-hidden');
-        EventBus.emit('UI_CLOSED'); 
-    }
-}
-
-function switchTerminalTab(tabId) {
-    let view = document.getElementById('terminal-viewport');
-    if (!player || !view) return;
-
-    // Tab 激活状态高亮
-    let tabBtns = document.querySelectorAll('#terminal-tab-bar > button.term-tab');
-    tabBtns.forEach(btn => {
-        btn.style.color = '#666';
-        btn.style.borderBottom = '2px solid transparent';
-        btn.style.background = 'none';
-    });
-    let activeBtn = document.getElementById('term-tab-' + tabId);
-    if (activeBtn) {
-        activeBtn.style.color = '#ffea00';
-        activeBtn.style.borderBottom = '2px solid #ffea00';
-    }
-
-    const PIXEL_FONT = "'Press Start 2P', 'DotGothic16', monospace";
-    const S = (css) => `style="${css}"`;
-
-    if (tabId === 'shop') {
-        if (typeof currentShopItems === 'undefined' || currentShopItems.length === 0) generateShopItems();
-        let html = `<div ${S('font-family:'+PIXEL_FONT+';font-size:10px;color:#ff1744;letter-spacing:2px;margin-bottom:10px;')}>⬡ 黑市网络</div>`;
-        html += `<div ${S('display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;')}>
-            <span ${S('font-size:9px;color:#aaa;font-family:'+PIXEL_FONT)}>算力</span>
-            <span ${S('color:#ffea00;font-family:'+PIXEL_FONT+';font-size:12px;')}>${player.pt.toFixed(1)} PT</span>
-        </div>`;
-        html += `<div ${S('display:flex;gap:8px;margin-bottom:14px;')}>`;
-        currentShopItems.forEach((opt, index) => {
-            if (opt.soldOut) {
-                html += `<div ${S('flex:1;border:2px solid #222;padding:12px 8px;background:rgba(0,0,0,0.4);text-align:center;border-radius:4px;')}>
-                    <div ${S('font-size:16px;margin-bottom:6px;color:#333;')}>✕</div>
-                    <div ${S('color:#444;font-family:'+PIXEL_FONT+';font-size:7px;')}>已售出</div></div>`;
-                return;
-            }
-            let cost = getShopCost(opt);
-            let canBuy = player.pt >= cost;
-            let rDef = (typeof RARITY !== 'undefined' && RARITY[opt.rarity]) ? RARITY[opt.rarity] : { color: '#fff', name: '' };
-            let icon = getItemIcon(opt.id);
-            let borderCol = canBuy ? '#ff1744' : '#333';
-            let bgCol = canBuy ? 'rgba(255,23,68,0.07)' : 'rgba(0,0,0,0.25)';
-            html += `<div onclick="${canBuy ? `terminalBuyRed(${index})` : ''}" ${S(`flex:1;border:2px solid ${borderCol};border-radius:4px;padding:12px 8px;background:${bgCol};cursor:${canBuy?'pointer':'not-allowed'};text-align:center;`)}>
-                <div ${S('font-size:22px;margin-bottom:6px;')}>${icon}</div>
-                <div ${S('font-family:'+PIXEL_FONT+';font-size:8px;color:'+rDef.color+';margin-bottom:4px;line-height:1.4;')}>${opt.name}</div>
-                <div ${S('font-size:7px;color:#555;border:1px solid '+rDef.color+'44;border-radius:3px;padding:1px 4px;display:inline-block;margin-bottom:6px;color:'+rDef.color+';')}>${rDef.name || ''}</div>
-                ${opt.desc ? `<div ${S('font-size:7px;color:#666;line-height:1.5;margin-bottom:8px;')}>${opt.desc}</div>` : ''}
-                <div ${S('font-family:'+PIXEL_FONT+';font-size:11px;color:'+(canBuy?'#ffea00':'#444')+';margin-top:4px;border-top:1px solid #222;padding-top:8px;')}>${cost.toFixed(1)} PT</div>
-            </div>`;
-        });
-        html += `</div>`;
-        html += `<button onclick="terminalRefreshShop()" ${S('width:100%;padding:10px;background:rgba(10,10,10,0.9);color:#ff1744;border:2px solid #ff1744;border-radius:4px;cursor:pointer;font-family:'+PIXEL_FONT+';font-size:8px;letter-spacing:1px;')}>⟳ 强制刷新 (-1.0 PT)</button>`;
-        view.innerHTML = html;
-
-    } else if (tabId === 'tech') {
-        let html = `<div ${S('font-family:'+PIXEL_FONT+';font-size:10px;color:#00e676;letter-spacing:2px;margin-bottom:12px;')}>■ 蓝轨超频</div>`;
-        html += `<div ${S('font-size:9px;color:#aaa;margin-bottom:16px;')}>可用算力: <span ${S('color:#00e5ff;font-family:'+PIXEL_FONT)}>${player.pt.toFixed(1)} PT</span></div>`;
-        html += `<table ${S('width:100%;border-collapse:collapse;font-size:9px;')}>
-            <tr ${S('border-bottom:2px solid #00e676;color:#00e676;font-family:'+PIXEL_FONT)}>
-                <th ${S('text-align:left;padding:8px 0;')}>模块</th>
-                <th ${S('padding:8px;')}>当前</th>
-                <th ${S('padding:8px;')}>操作</th>
-            </tr>`;
-        const renderRow = (key, name, unit) => {
-            let lv = player.techLevels[key] || 0;
-            let cfg = BLUE_TECH_TIERS[key];
-            let isMax = lv >= cfg.values.length;
-            let curVal = isMax ? cfg.values[cfg.values.length-1] : (lv > 0 ? cfg.values[lv-1] : 0);
-            let nextCost = isMax ? 'MAX' : cfg.costs[lv];
-            let canBuy = !isMax && player.pt >= nextCost;
-            let display = key === 'fireRate' ? (curVal*100).toFixed(0)+'%' : curVal + unit;
-            html += `<tr ${S('border-bottom:1px dashed #333;')}>
-                <td ${S('padding:12px 0;font-family:'+PIXEL_FONT+';font-size:8px;')}>${name}<br><span ${S('color:#666;font-size:7px;')}>Lv.${lv}</span></td>
-                <td ${S('text-align:center;color:#ffea00;font-family:'+PIXEL_FONT+';font-size:9px;')}>+${lv > 0 ? display : '—'}</td>
-                <td ${S('text-align:center;padding:8px;')}>
-                    <button onclick="terminalBuyBlue('${key}')" ${S('background:'+(isMax?'#1a1a1a':(canBuy?'#00e676':'#333'))+';color:'+(isMax?'#444':'#000')+';border:none;padding:8px 12px;cursor:'+(isMax?'default':'pointer')+';font-family:'+PIXEL_FONT+';font-size:7px;')}>
-                        ${isMax ? 'MAX' : (canBuy ? `超频 ${nextCost}PT` : `需${nextCost}PT`)}
-                    </button>
-                </td>
-            </tr>`;
-        };
-        renderRow('fireRate', '射击频率', '');
-        renderRow('damage', '基础火力', '');
-        renderRow('maxHp', '装甲韧性', 'HP');
-        html += `</table>`;
-        view.innerHTML = html;
-
-    } else if (tabId === 'loadout') {
-        let html = `<div ${S('font-family:'+PIXEL_FONT+';font-size:10px;color:#00b0ff;letter-spacing:2px;margin-bottom:12px;')}>■ 模块装配</div>`;
-        html += `<div ${S('font-size:9px;color:#aaa;margin-bottom:16px;')}>核心插槽: <span ${S('color:#fff;font-family:'+PIXEL_FONT)}>${player.usedSlots}/${player.maxSlots}</span></div>`;
-        html += `<div ${S('display:flex;flex-wrap:wrap;gap:10px;')}>`;
-        let hasAny = false;
-        for (let id in player.equipment) {
-            let eq = player.equipment[id];
-            if (!eq.owned) continue;
-            hasAny = true;
-            let canToggle = eq.equipped ? eq.canUnequip !== false : (player.usedSlots + eq.slotCost <= player.maxSlots);
-            let def = upgradePool.find(u => u.id === id) || {};
-            let rarityColor = (typeof RARITY !== 'undefined' && RARITY[def.rarity]) ? RARITY[def.rarity].color : '#fff';
-            html += `<div onclick="${canToggle ? `terminalToggleEquip('${id}')` : ''}" ${S(`border:2px solid ${eq.equipped?'#00b0ff':'#333'};padding:12px;background:${eq.equipped?'rgba(0,176,255,0.12)':'rgba(255,255,255,0.03)'};cursor:${canToggle?'pointer':'not-allowed'};width:calc(50% - 10px);box-sizing:border-box;`)}>
-                <div ${S('font-family:'+PIXEL_FONT+';font-size:8px;color:'+rarityColor+';')}>${eq.name}</div>
-                <div ${S('font-size:7px;color:#888;margin-top:4px;')}>Lv.${eq.level} · 占${eq.slotCost}槽</div>
-                ${def.desc ? `<div ${S('font-size:7px;color:#666;margin-top:4px;line-height:1.4;')}>${def.desc}</div>` : ''}
-                <div ${S('font-size:7px;margin-top:6px;color:'+(eq.equipped?'#00b0ff':'#555')+';font-family:'+PIXEL_FONT)}>
-                    ${eq.equipped ? '[已装备]' : (canToggle ? '[点击装备]' : '[槽位不足]')}
-                </div>
-            </div>`;
-        }
-        if (!hasAny) html += `<div ${S('color:#555;font-size:9px;')}>尚未购买任何装备模块。</div>`;
-        html += `</div>`;
-        view.innerHTML = html;
-    }
-}
-
-// --- [蓝轨系统超频：唯一合法数据总线] ---
-// 请确保整个 main.js 中只有这一个 window.terminalBuyBlue
-window.terminalBuyBlue = function(key) {
+// 子弹 → 敌机
+function collide() {
     if (!player) return;
-    let lv = player.techLevels[key] || 0;
-    let cfg = BLUE_TECH_TIERS[key];
-    
-    // 防御性拦截：配置缺失或已满级
-    if (!cfg || lv >= cfg.values.length) return; 
-    
-    let cost = cfg.costs[lv];
-    if (player.pt >= cost) {
-        player.pt -= cost; // 精准扣除阶梯点数
-        let nextVal = cfg.values[lv];
-        
-        // 动态注入四维引擎
-        if (key === 'fireRate') player.sectorTech.inc_fireRate = nextVal;
-        if (key === 'damage') player.sectorTech.flat_damage = nextVal;
-        if (key === 'maxHp') { 
-            let diff = nextVal - (lv > 0 ? cfg.values[lv-1] : 0);
-            player.sectorTech.flat_maxHp = nextVal; 
-            player.hp += diff; // 提升上限的同时补足血量
+    const aoeLv = player.upgrades.aoe || 0, burnLv = player.upgrades.afterburn || 0;
+    for (const b of bullets) {
+        if (!b.active) continue;
+        for (const e of enemies) {
+            if (!e.active || e.hp <= 0 || b.hitEnemies.has(e)) continue;
+            const hw = e.w * e.scale / 2 + b.w / 2, hh = e.h * e.scale / 2 + b.h / 2;
+            if (Math.abs(b.x - e.x) > hw || Math.abs(b.y - e.y) > hh) continue;
+            const crit = Math.random() < b.critRate;
+            const dmg = crit ? b.damage * b.critDamage : b.damage;
+            b.hitEnemies.add(e);
+            e.takeDamage(dmg, true, crit, 'normal');
+            if (aoeLv > 0) triggerAOE(b.x, b.y);
+            if (burnLv > 0 && Math.random() < burnLv * 0.25 * 0.35) {
+                let n = 0; for (const f of effects) if (f instanceof BurnZone) n++;
+                if (n < 6) effects.push(new BurnZone(b.x, b.y, player.getStat('damage') * 0.3, 26));
+            }
+            if (b.pierceCount > 0) { b.pierceCount--; b.damage *= b.pierceRetain; }
+            else { b.active = false; break; }
         }
-        
-        player.techLevels[key]++;
-        switchTerminalTab('tech'); // 强制刷新终端 UI 显示
-        updateHUD(); // 强制刷新外界状态栏
-    } else {
-        // 【架构净化】：余额不足时仅触发物理震动反馈，彻底剔除 Low 级飘字
-        triggerShake(4, 4); 
     }
-};
-
-
-// --- 挂载至全局 Window 提供给 HTML ---
-window.terminalBuyRed = function(id) { buyUpgrade(id); };
-window.terminalRefreshShop = function() { refreshShop(); switchTerminalTab('shop'); };
-
-
-
-window.terminalToggleEquip = function(id) {
-    let eq = player.equipment[id]; 
-    if (eq.equipped) { 
-        if (eq.canUnequip) { eq.equipped = false; player.usedSlots -= eq.slotCost; }
-    } else { 
-        if (player.usedSlots + eq.slotCost <= player.maxSlots) { eq.equipped = true; player.usedSlots += eq.slotCost; } 
-    } 
-    switchTerminalTab('loadout');
-    updateHUD(); 
-};
-
-
-
-function togglePause() { 
-    if (gameState === 'PLAYING') { 
-        gameState = 'PAUSED'; 
-        ui.pauseScore.innerText = `当前战绩: ${score} PTS`; 
-        showScreen('pause'); 
-    } else if (gameState === 'PAUSED') { 
-        gameState = 'PLAYING'; 
-        showScreen(null); 
-    } 
 }
 
-function quitGame() { 
-    gameState = 'START'; 
-    EventBus.emit('SYS_LEVEL_EXITED'); 
-    showScreen('start'); 
-    initUI(); 
+function checkRhythmEnd(cas) {
+    const t = rhythm.clock, end = cas.endTime || 103;
+    if (t < end) return;
+    const left = enemies.filter(e => e.active && !e.isDecor).length;
+    if (left === 0 || t > end + 6) startEnding('victory');
+}
+
+// ═════════════════════ 结局演出 ═════════════════════
+function startEnding(type) {
+    if (endingState !== 'none' || isAttract) return;
+    endingState = type;
+    UI.clearHint();
+    if (type === 'playerDead') {
+        endingTimer = 150; endingVictory = false;
+        createExplosion(player.x, player.y, '#00e5ff', 60, 'big');
+        createExplosion(player.x, player.y, '#ffd23f', 30, 'big');
+        triggerShake(20, 30); flashScreen('255,255,255', 0.7); hitStop(12);
+        sfx('explodeL'); AudioSystem.setMuffle(true);
+        wingmen.length = 0;
+    } else if (type === 'bossDead') {
+        endingTimer = 230; endingVictory = true;
+        enemyBullets.length = 0;
+        triggerShake(8, 200); hitStop(14); flashScreen('255,255,255', 0.6);
+        AudioSystem.fadeOutAll(3.5);
+    } else if (type === 'victory') {
+        endingTimer = 100; endingVictory = true;
+        for (const e of enemies) if (e.active) e.die(false, 'clear');
+        enemyBullets.length = 0;
+        flashScreen('255,61,240', 0.4);
+        UI.waveBanner({ name: '演出完成', en: 'SHOW COMPLETE', color: '#ff3df0', isToast: true, kicker: 'NEON CRASH' });
+    }
+}
+function updateEnding() {
+    endingTimer--;
+    if (endingState === 'bossDead' && bossRef) {
+        const b = bossRef;
+        if (endingTimer > 40 && endingTimer % 7 === 0) {
+            createExplosion(b.x + rnd(-46, 46), b.y + rnd(-36, 36), pick(['#ff2a55', '#ffd23f', '#b45cff', '#ffffff']), 14, 'mid');
+            sfx('explodeS'); triggerShake(6, 6);
+        }
+        if (endingTimer === 40) {
+            createExplosion(b.x, b.y, '#ffffff', 90, 'big'); createExplosion(b.x, b.y, '#ffd23f', 50, 'big');
+            effects.push(new RingFX(b.x, b.y, 420, '#ffffff', 40, 8));
+            flashScreen('255,255,255', 1); hitStop(16); triggerShake(28, 40); sfx('explodeL');
+            b.active = false;
+            for (const e of enemies) if (e.active && e !== b) e.die(false, 'clear');
+            for (let i = 0; i < 10; i++) items.push(new Item(b.x + rnd(-50, 50), b.y + rnd(-30, 30), 'pt_core', 1));
+        }
+    }
+    if (endingTimer <= 0) finishRun(endingVictory);
+}
+
+// ═════════════════════ 渲染 ═════════════════════
+function render() {
+    const g = ctx;
+    g.setTransform(canvas.width / W, 0, 0, canvas.height / height, 0, 0);
+    g.imageSmoothingEnabled = false;
+    if (gameState === 'BOOT') { g.fillStyle = '#000'; g.fillRect(0, 0, W, height); return; }
+    const moving = gameState === 'PLAYING' || gameState === 'TITLE' || gameState === 'RESULTS';
+    Background.draw(g, moving && hitStopFrames <= 0);
+
+    g.save();
+    if (shakeTimer > 0 && gameState === 'PLAYING') {
+        const k = shakeIntensity * (0.4 + 0.6 * shakeTimer / Math.max(1, shakeTimer + 6));
+        g.translate(Math.round((Math.random() - 0.5) * k), Math.round((Math.random() - 0.5) * k));
+        if (hitStopFrames <= 0) shakeTimer--;
+    }
+    for (const it of items) it.draw(g);
+    for (const e of enemies) e.draw(g);
+    g.globalCompositeOperation = 'lighter';
+    for (const b of bullets) b.drawGlow(g);
+    g.globalCompositeOperation = 'source-over';
+    for (const b of bullets) b.draw(g);
+    const showPlayer = player && endingState !== 'playerDead' && (player.hp > 0 || player.demo);
+    if (showPlayer) { for (const w of wingmen) w.draw(g); player.draw(g); }
+    g.globalCompositeOperation = 'lighter';
+    for (const b of enemyBullets) b.drawGlow(g);
+    for (const p of particles) p.draw(g);
+    g.globalCompositeOperation = 'source-over';
+    for (const b of enemyBullets) b.draw(g);
+    for (const f of effects) f.draw(g);
+    for (const t of floatingTexts) t.draw(g);
+    g.restore();
+
+    // 屏幕层：低耐久暗角 / 受击闪红 / 闪屏
+    if (player && !isAttract) {
+        const k = player.hp / player.maxHp;
+        let va = damageVignette * 0.8;
+        if (k < 0.3 && player.hp > 0) va = Math.max(va, 0.35 + Math.sin(frameCount * 0.12) * 0.2);
+        if (va > 0.01) { g.globalAlpha = Math.min(1, va); g.drawImage(Background.vignette, 0, 0, W, height); g.globalAlpha = 1; }
+        if (gameState === 'PLAYING') damageVignette *= 0.9;
+    }
+    if (flashAlpha > 0.01) {
+        g.fillStyle = `rgba(${flashColor},${flashAlpha})`; g.fillRect(0, 0, W, height);
+        if (gameState === 'PLAYING' || gameState === 'RESULTS') flashAlpha *= 0.86;
+    }
+    if (player && !isAttract && (gameState === 'PLAYING' || gameState === 'TERMINAL' || gameState === 'PAUSED')) UI.updateHUD();
+    if (frameCount % 6 === 0) UI.updatePanels();
+    if (currentLevel === 'debug' && !isAttract && gameState === 'PLAYING' && frameCount % 10 === 0) {
+        UI.el.debugHud.textContent = `FPS ${fps}\nENEMY ${enemies.length}\nBULLET ${bullets.length}/${enemyBullets.length}\nFX ${particles.length}\nT ${gameTimeSeconds}s  THREAT ${director ? director.score.toFixed(2) : '-'}\nPTS ${director ? director.points.toFixed(1) : '-'}\n[G]BOSS [N]+10PT [X]CLEAR`;
+    }
+}
+
+// 波次信息（HUD / 侧面板）
+function currentWaveInfo() {
+    const cas = getCassette();
+    if (cas.mode === 'campaign') {
+        const st = cas.state, wave = cas.timeline[st.currentWave] || cas.timeline[cas.timeline.length - 1];
+        const info = waveInfo(cas, Math.min(st.currentWave, cas.timeline.length - 1));
+        const meta = WORKSHOP.waveNames[wave.type] || { name: wave.type, color: '#ffffff' };
+        const dur = wave.duration || (wave.exitConditions ? (wave.exitConditions.rules.find(r => r.type === 'time_limit') || {}).value : 0) || 1;
+        const idx = info.isRest ? 'REST' : (info.isBoss ? 'BOSS' : `WAVE ${pad2(info.index)}/${pad2(info.total)}`);
+        return { idx, name: meta.name, color: meta.color, prog: info.isBoss ? 1 : st.waveTimer / dur, rest: info.isRest, panelLabel: 'WAVE', panel: info.isBoss ? 'BOSS' : `${pad2(info.index)}/${pad2(info.total)}` };
+    }
+    if (cas.mode === 'rhythm') {
+        const t = rhythm ? rhythm.clock : 0, end = cas.endTime || 103;
+        return { idx: `${fmtTime(t)} / ${fmtTime(end)}`, name: sectionName ? sectionName.name : '序曲', color: sectionName ? sectionName.color : '#ff3df0', prog: t / end, panelLabel: 'TRACK', panel: fmtTime(t) };
+    }
+    const lv = director ? Math.max(1, Math.floor(director.score)) : 1;
+    const next = director ? director.nextBoss - gameTimeSeconds : 0;
+    return { idx: `T+${fmtTime(gameTimeSeconds)}`, name: director && director.state === 'COOLDOWN' ? '补给中' : `威胁等级 ${lv}`, color: director && director.state === 'COOLDOWN' ? '#3dff8a' : '#b45cff', prog: 1 - Math.max(0, next) / getCassette().director.bossEvery, panelLabel: 'TIME', panel: fmtTime(gameTimeSeconds) };
+}
+
+// ═════════════════════ 流程 ═════════════════════
+function resetWorld() {
+    bullets = []; enemyBullets = []; enemies = []; particles = []; items = []; floatingTexts = []; effects = []; wingmen = []; pendingFX = [];
+    score = 0; comboCount = 0; comboTimer = 0; frameCount = frameCount || 0; levelFrames = 0; gameTimeSeconds = 0;
+    endingState = 'none'; endingTimer = 0; shakeTimer = 0; hitStopFrames = 0; flashAlpha = 0; damageVignette = 0;
+    isBossSpawned = false; bossRef = null; specialKamikazeMisses = 0; levelHpMultiplier = 1;
+    shopInflation = 0; currentShopItems = []; taggedItemId = null;
+    stats = newStats(); uiOffsets = newOffsets(); director = null; rhythm = null; sectionName = null;
+    wasSkillFull = false;
 }
 
 function startGame(levelId) {
-    currentLevel = levelId || 'debug';
-    resize(); initSprites(); initStars();
-    
+    if (gameState === 'BOOT') return;
+    if (currentDifficulty === 3 && unlockedDifficulty < 2) currentDifficulty = 2;
+    currentLevel = WORKSHOP.cassettes[levelId] ? levelId : 'sector1';
+    isAttract = false;
+    rebuildPools(); initSprites();
+    resetWorld();
+    const cas = getCassette();
+    levelOverrides = cas.overrides || {};
     player = new Player();
-    enemies = []; bullets = []; enemyBullets = []; items = []; particles = []; floatingTexts = []; aoeEffects = [];
-    score = 0; frameCount = 0; gameTimeSeconds = 0;
-    shakeTimer = 0; hitStopFrames = 0; flashScreenTimer = 0;
-    comboCount = 0; comboTimer = 0; endingState = 'none'; endingTimer = 0;
-    shopInflation = 0.0; wasSkillFull = false;
-    directorPoints = 0; difficultyScore = 1.0;
-    isBossSpawned = false; taggedItemId = null;
-    ui.bossHpCont.style.opacity = 0; ui.bossToast.style.opacity = 0;
-    specialKamikazeMisses = 0; levelHpMultiplier = 1.0;
-    ui.sysMessage.style.opacity = 0;
-    isTouchActive = false; shipTouchId = null;
-    uiOffsets = { hp: { x: 0, y: 0, vx: 0, vy: 0 }, pt: { x: 0, y: 0, vx: 0, vy: 0 }, skill: { x: 0, y: 0, vx: 0, vy: 0 } };
-    
-    // 初始化系统
-    EventBus.clear();
-    FXSystem.init(); LootSystem.init(); ScoreSystem.init(); UIRefreshSystem.init(); WaveAnnouncementSystem.init();
+    if (cas.startPT) player.pt = cas.startPT;
+    if (cas.state) { cas.state.currentWave = 0; cas.state.waveTimer = 0; }
+    DirectorSystem.load(cas.choreography);
+    if (cas.mode === 'endless') director = { points: 0, state: 'BUILDUP', stateTimer: 0, score: 1, healType: null, bossTier: 0, nextBoss: cas.director.bossEvery };
+    generateShopItems();
+    Input.pointers.clear(); Input.ctrl = null;
 
-    // 唤醒并播放音频
-    if (typeof AudioSystem !== 'undefined') {
-        AudioSystem.initGraph();
-        AudioSystem.bindEvents();
-        AudioSystem.playBGM();
-    }
-
-    // 【架构修复：统一的装载逻辑，绝对杜绝重复声明】
-    let c = WORKSHOP.cassettes[currentLevel];
-    if (c) { 
-        if (c.state) { c.state.currentWave = 0; c.state.waveTimer = 0; }
-        if (c.choreography) { DirectorSystem.loadChoreography(c.choreography); }
-        else { DirectorSystem.loadChoreography([]); }
+    AudioSystem.unlock();
+    AudioSystem.setMuffle(false);
+    if (cas.mode === 'rhythm') {
+        rhythm = { clock: 0, audio: true, fallback: false, stall: 0 };
+        AudioSystem.playTrack('bgm', { restart: true, fade: 0.05 });
+        AudioSystem.setLoop(false);
+        if (!AudioSystem.tracks.bgm || !globalAudioCtx) rhythm.fallback = true;
     } else {
-        DirectorSystem.loadChoreography([]);
+        AudioSystem.playTrack('bgm', { restart: true, fade: 0.8 });
+        AudioSystem.setLoop(true);
     }
-
-    updateHUD(); 
-    gameState = 'PLAYING'; 
-    showScreen(null);
+    UI.resetHUDCache();
+    UI.el.bossBar.classList.add('off');
+    UI.show(null); UI.setHUD(true); UI.clearHint();
+    UI.el.debugHud.classList.toggle('off', currentLevel !== 'debug');
+    gameState = 'PLAYING';
+    Tutorial.onStart();
+    if (cas.mode === 'endless') setTimeout(() => { if (gameState === 'PLAYING') UI.waveBanner({ name: cas.short, en: currentLevel === 'debug' ? 'SANDBOX · G 召唤 BOSS · N 加算力 · X 清屏' : 'ENDLESS · SURVIVE', color: '#b45cff', isToast: true, kicker: 'DIRECTOR ONLINE' }); }, 500);
 }
 
+function restartGame() { startGame(currentLevel); }
 
-function initUI() { 
-    initDifficultyUI(); 
-    setControlMode(config.controlMode); 
-    setTouchMode(config.touchMode); 
-    setupMultiTouchButtons(); 
+function quitToTitle() {
+    gameState = 'TITLE';
+    endingState = 'none';
+    UI.setHUD(false); UI.el.debugHud.classList.add('off');
+    UI.el.warning.classList.add('off');
+    Attract.start();
+    UI.show('title');
+    AudioSystem.setLoop(true);
+    if (!AudioSystem.isTrackPlaying() || AudioSystem.current !== 'bgm') AudioSystem.playTrack('bgm', { restart: true, fade: 1.2 });
+    AudioSystem.setMuffle(true);
 }
 
-canvas.addEventListener('touchstart', e => { e.preventDefault(); handleTouchStart(e); }, {passive: false});
-canvas.addEventListener('touchmove', e => { e.preventDefault(); handleTouchMove(e); }, {passive: false});
-canvas.addEventListener('touchend', e => { e.preventDefault(); handleTouchEnd(e); }, {passive: false});
-canvas.addEventListener('touchcancel', e => { e.preventDefault(); handleTouchEnd(e); }, {passive: false});
-canvas.addEventListener('mousedown', e => { 
-    if (gameState !== 'PLAYING' || endingState !== 'none') return; 
-    isTouchActive = true; 
-    touchStartX = e.clientX; 
-    touchStartY = e.clientY; 
-    if(config.controlMode === 'absolute') { 
-        player.targetX = touchStartX; 
-        player.targetY = touchStartY - config.controlOffsetY; 
-    } 
-});
-canvas.addEventListener('mousemove', e => { 
-    if (!isTouchActive || e.buttons !== 1 || gameState !== 'PLAYING') return; 
-    if (config.controlMode === 'absolute') { 
-        player.targetX = e.clientX; 
-        player.targetY = e.clientY - config.controlOffsetY; 
-    } else { 
-        player.targetX += (e.clientX - touchStartX) * config.controlSens; 
-        player.targetY += (e.clientY - touchStartY) * config.controlSens; 
-        touchStartX = e.clientX; 
-        touchStartY = e.clientY; 
-    } 
-});
-canvas.addEventListener('mouseup', () => { isTouchActive = false; });
-canvas.addEventListener('mouseleave', () => { isTouchActive = false; });
-window.addEventListener('resize', resize);
+function togglePause() {
+    if (gameState === 'PLAYING') {
+        if (endingState !== 'none') return;
+        gameState = 'PAUSED';
+        EventBus.emit('UI_OPENED');
+        if (rhythm) AudioSystem.pauseTrack();
+        sfx('click');
+        UI.openPause();
+    } else if (gameState === 'PAUSED') {
+        gameState = 'PLAYING';
+        EventBus.emit('UI_CLOSED');
+        if (rhythm && !rhythm.fallback) AudioSystem.resumeTrack();
+        UI.show(null);
+        if (player) { player.targetX = player.x; player.targetY = player.y; }
+        Input.ctrl = null; Input.pointers.clear();
+    }
+}
 
-// 初始化同步渲染资产
-initUI(); showScreen('start'); resize(); initSprites(); initStars(); 
+function toggleTerminal() {
+    if (gameState === 'PLAYING') {
+        if (endingState !== 'none') return;
+        gameState = 'TERMINAL';
+        EventBus.emit('UI_OPENED');
+        if (rhythm) AudioSystem.pauseTrack();
+        sfx('click');
+        UI.renderTerminal(); UI.show('terminal'); UI.clearHint();
+        if (!tutorial.terminal) { tutorial.terminal = true; saveTutorial(); }
+    } else if (gameState === 'TERMINAL') {
+        gameState = 'PLAYING';
+        EventBus.emit('UI_CLOSED');
+        if (rhythm && !rhythm.fallback) AudioSystem.resumeTrack();
+        sfx('click');
+        UI.show(null);
+        if (player) { player.targetX = player.x; player.targetY = player.y; }
+        Input.ctrl = null; Input.pointers.clear();
+    }
+}
 
-// 字体与音频就绪后再点火主循环
-if (document.fonts && document.fonts.ready) AssetManager.add(document.fonts.ready);
-AssetManager.boot(() => {
-    requestAnimationFrame(loop);
-});
+function selectDifficulty(i) {
+    if (i === 3 && unlockedDifficulty < 2) { sfx('deny'); UI.el.diffDesc.textContent = '以「老手」或更高难度通关任一关卡后解锁「深渊」。'; UI.el.diffDesc.classList.add('abyss'); return; }
+    currentDifficulty = i; Store.set('pxrog.diff', i);
+    sfx('click'); UI.refreshTitle();
+}
+
+function computeRank(victory) {
+    const cas = getCassette();
+    if (cas.mode === 'endless') {
+        const t = levelFrames / 60;
+        return t >= 600 ? 'S' : t >= 420 ? 'A' : t >= 300 ? 'B' : t >= 180 ? 'C' : 'D';
+    }
+    const killRate = stats.kills / Math.max(1, stats.spawned);
+    let v = killRate * 100 + (victory ? 25 : -10);
+    if (cas.mode === 'rhythm') v += (stats.perfects / Math.max(1, stats.rams)) * 25 - stats.leaks * 1.5;
+    else v -= stats.hits * 2.5;
+    return v >= 95 ? 'S' : v >= 80 ? 'A' : v >= 65 ? 'B' : v >= 50 ? 'C' : 'D';
+}
+
+function finishRun(victory) {
+    if (gameState === 'RESULTS') return;
+    const cas = getCassette(), d = DIFF_CONFIG[currentDifficulty];
+    gameState = 'RESULTS';
+    endingState = 'none';
+    UI.setHUD(false); UI.el.debugHud.classList.add('off');
+    EventBus.emit('SYS_LEVEL_EXITED');
+    if (victory) sfx('victory'); else sfx('defeat');
+    const rank = computeRank(victory);
+    const key = `${currentLevel}@${currentDifficulty}`;
+    const prev = bestRecords[key];
+    const isRecord = currentLevel !== 'debug' && (!prev || score > prev.score);
+    if (isRecord) { bestRecords[key] = { score, rank, time: Math.round(levelFrames / 60) }; Store.set('pxrog.best', bestRecords); }
+    let unlock = '';
+    if (victory && currentDifficulty >= 1 && unlockedDifficulty < 2 && currentLevel !== 'debug') {
+        unlockedDifficulty = 2; Store.set('pixelRogueUnlockedDiff', 2);
+        unlock = '解锁新难度：「深渊 ABYSS」—— 残血开局，物价上浮。';
+    }
+    const abyss = victory && currentDifficulty === 3 && currentLevel !== 'debug';
+    if (abyss && !abyssCleared) { abyssCleared = true; Store.set('pixelRogueAbyssCleared', true); unlock = '[DATABASE UNLOCKED] 你征服了深渊。'; }
+    const t = levelFrames / 60;
+    const rows = [
+        ['用时', fmtTime(t), ''],
+        ['击毁', `${stats.kills} / ${stats.spawned}`, ''],
+        ['最高连击', `${stats.maxCombo}`, 'cyan'],
+        ['获得算力', `${stats.ptEarned.toFixed(1)} PT`, 'gold'],
+        ['交易次数', `${stats.purchases}`, '']
+    ];
+    if (cas.mode === 'rhythm') rows.splice(2, 0, ['PERFECT 撞击', `${stats.perfects} / ${stats.rams}`, 'gold'], ['漏怪', `${stats.leaks}`, 'red']);
+    else rows.splice(2, 0, ['受击次数', `${stats.hits}`, stats.hits ? 'red' : 'green']);
+    let title, kicker;
+    if (cas.mode === 'endless') { title = '信号消逝'; kicker = `SURVIVED ${fmtTime(t)}`; }
+    else if (victory) { title = abyss ? '深渊征服者' : (cas.mode === 'rhythm' ? '演出完成' : '任务完成'); kicker = abyss ? 'ABYSS CLEARED' : (cas.mode === 'rhythm' ? 'SHOW COMPLETE' : 'MISSION COMPLETE'); }
+    else { title = cas.mode === 'rhythm' ? '同步率归零' : '信号丢失'; kicker = 'SIGNAL LOST'; }
+    UI.showResults({ victory: victory || cas.mode === 'endless', abyss, title, kicker, stage: `${cas.name} · ${d.name}`, rank, score, isRecord, stats: rows, unlock });
+    AudioSystem.setMuffle(true);
+}
+
+// ═════════════════════ 新手引导 ═════════════════════
+const Tutorial = {
+    onStart() {
+        if (currentLevel === 'debug') return;
+        if (getCassette().mode === 'rhythm') {
+            // 节奏模式规则与常规关卡完全不同：首次进入必定讲解
+            if (!tutorial.rhythm) {
+                tutorial.rhythm = true; tutorial.moved = true; saveTutorial();   // 讲解已包含移动操作
+                setTimeout(() => {
+                    if (gameState === 'PLAYING') UI.hint(`${isTouchDevice ? '<b>滑动</b>' : '<b>WASD / 方向键</b>'}操控战机 · 主动<b>撞击</b>敌机<br>踩准鼓点撞击 = <b>PERFECT</b> · 漏怪扣同步率`, 7000, true);
+                }, 900);
+            }
+            return;
+        }
+        if (!tutorial.moved) setTimeout(() => {
+            if (gameState === 'PLAYING' && !tutorial.moved) UI.hint(isTouchDevice ? '在屏幕任意处<b>滑动</b>操控战机<br>战机会自动射击' : '<b>WASD / 方向键</b> 移动 · <b>SHIFT</b> 精确移动<br>也可按住鼠标拖动 · 战机自动射击', 6000, true);
+        }, 900);
+    },
+    tick() {
+        if (!player || tutorial.ptHint || getCassette().mode === 'rhythm' || currentLevel === 'debug') return;
+        if (player.pt >= 3 && canAffordSomething()) {
+            tutorial.ptHint = true; saveTutorial();
+            UI.hint(`算力充足！打开<b>战术终端</b>${isTouchDevice ? '（左下角）' : '（E 键）'}购买模块`, 5500);
+        }
+    }
+};
+function saveTutorial() { Store.set('pxrog.tutorial', tutorial); }
+
+// ═════════════════════ 设置 / 工坊 ═════════════════════
+function saveSettings() { const o = {}; for (const k in DEFAULT_CONFIG) o[k] = config[k]; Store.set('pxrog.settings', o); }
+function applySettings() { AudioSystem.applyVolumes(); UI.el.crt.classList.toggle('off', !config.crt); }
+function resetSettings() { Object.assign(config, DEFAULT_CONFIG); saveSettings(); applySettings(); }
+
+function deepMerge(dst, src) {
+    for (const k in src) {
+        if (src[k] && typeof src[k] === 'object' && !Array.isArray(src[k]) && dst[k] && typeof dst[k] === 'object') deepMerge(dst[k], src[k]);
+        else dst[k] = src[k];
+    }
+    return dst;
+}
+function applyWorkshopJSON(text) {
+    let data;
+    try { data = JSON.parse(text); } catch (e) { return { ok: false, error: e.message.slice(0, 80) }; }
+    if (!data || typeof data !== 'object' || !data.enemies || !data.items || !data.economy || !data.physics) return { ok: false, error: '缺少 physics / economy / enemies / items 字段' };
+    WORKSHOP.data = deepMerge(JSON.parse(WORKSHOP_DEFAULT), data);
+    rebuildPools();
+    workshopModded = JSON.stringify(WORKSHOP.data) !== WORKSHOP_DEFAULT;
+    if (workshopModded) Store.set('pxrog.workshop', WORKSHOP.data); else { try { localStorage.removeItem('pxrog.workshop'); } catch (e) {} }
+    return { ok: true };
+}
+function resetWorkshop() {
+    WORKSHOP.data = JSON.parse(WORKSHOP_DEFAULT); rebuildPools(); workshopModded = false;
+    try { localStorage.removeItem('pxrog.workshop'); } catch (e) {}
+}
+
+// ═════════════════════ 调试沙盒热键 ═════════════════════
+function debugKey(c) {
+    // G 召唤 Boss · N 算力 +10 · X 清屏（避开 B/K 等战斗按键）
+    if (c === 'KeyG' && !isBossSpawned) { director.bossTier++; enemies.push(new BossScrapDominator(width / 2, -70, director.bossTier)); }
+    else if (c === 'KeyN') { player.pt += 10; EventBus.emit('PT_GAINED', { amount: 10, big: true }); }
+    else if (c === 'KeyX') { for (const e of enemies) if (e.active && !e.isBoss) e.die(true); }
+}
+
+// ═════════════════════ 启动 ═════════════════════
+let bootReady = false, bootStarted = false;
+
+function loadPersistence() {
+    Object.assign(config, Store.get('pxrog.settings', {}));
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches && !Store.get('pxrog.settings', null)) config.shake = false;
+    unlockedDifficulty = +Store.get('pixelRogueUnlockedDiff', 0) || 0;
+    abyssCleared = !!Store.get('pixelRogueAbyssCleared', false);
+    bestRecords = Store.get('pxrog.best', {}) || {};
+    tutorial = Store.get('pxrog.tutorial', {}) || {};
+    currentDifficulty = Store.get('pxrog.diff', 1);
+    if (!(currentDifficulty >= 0 && currentDifficulty <= 3)) currentDifficulty = 1;
+    if (currentDifficulty === 3 && unlockedDifficulty < 2) currentDifficulty = 2;
+    const mod = Store.get('pxrog.workshop', null);
+    if (mod) { try { WORKSHOP.data = deepMerge(JSON.parse(WORKSHOP_DEFAULT), mod); rebuildPools(); workshopModded = true; } catch (e) { resetWorkshop(); } }
+}
+
+async function boot(hot) {
+    canvas = document.getElementById('game');
+    ctx = canvas.getContext('2d', { alpha: false });
+    isTouchDevice = ('ontouchstart' in window) || navigator.maxTouchPoints > 0 && window.matchMedia('(pointer: coarse)').matches;
+    document.body.classList.toggle('touch', isTouchDevice);
+    loadPersistence();
+    UI.init();
+    initSprites();
+    layout();
+    Input.init();
+    Systems.init();
+    AudioSystem.bindEvents();
+    window.addEventListener('resize', layout);
+    document.addEventListener('visibilitychange', () => { if (document.hidden && gameState === 'PLAYING' && endingState === 'none') togglePause(); });
+    requestAnimationFrame(frame);
+
+    // 启动日志
+    const lines = [[`PXROG ARCADE SYSTEM ${GAME_VERSION}`, ''], ['(C) QUBE STUDIO', 'dim'], ['', ''], ['CHECKING VRAM ......... 640K OK', ''], ['LOADING SPRITES ....... OK', 'ok'], ['LOADING FONTS ........ ', '']];
+    for (const [t, c] of lines) { UI.bootLine(t, c); await wait(hot ? 0 : 90); }
+    UI.bootProgress(0.35);
+    try {
+        await Promise.race([Promise.all([document.fonts.load('12px PxPixel', '肉鸽战机'), document.fonts.load('8px "Press Start 2P"', 'A')]), wait(2500)]);
+    } catch (e) {}
+    UI.el.bootLog.lastChild.textContent += 'OK';
+    UI.bootLine('LOADING AUDIO ........ ', '');
+    UI.bootProgress(0.6);
+    await Promise.race([AudioSystem.preload(), wait(hot ? 300 : 3500)]);
+    UI.el.bootLog.lastChild.textContent += 'OK';
+    UI.bootLine('DATA AWAKENING ....... READY', 'ok');
+    UI.bootProgress(1);
+    bootReady = true;
+    UI.bootReady();
+    UI.screens.boot.addEventListener('pointerdown', bootStart);
+    if (hot && hot.gameState && hot.gameState !== 'BOOT') bootStart();
+}
+function wait(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+function bootStart() {
+    if (!bootReady || bootStarted) return;
+    bootStarted = true;
+    AudioSystem.unlock();
+    gameState = 'TITLE';
+    quitToTitle();
+}
+
+// 热重载：保存少量状态
+if (window.claude && window.claude.hot && window.claude.hot.snapshot) window.claude.hot.snapshot(() => ({ gameState: gameState === 'BOOT' ? 'BOOT' : 'TITLE' }));
+const __start = data => boot(data && data.gameState ? data : null);
+if (window.claude && window.claude.hot && window.claude.hot.ready) window.claude.hot.ready(__start);
+else __start(window.claude && window.claude.hot ? window.claude.hot.data : null);

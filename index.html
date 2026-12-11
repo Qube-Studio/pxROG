@@ -1,432 +1,275 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <title>像素肉鸽战机 V4.2</title>
-
-    <style>
-        @import url('https://fonts.googleapis.com/css2?family=DotGothic16&family=Press+Start+2P&display=swap');
-
-        * { box-sizing: border-box; -webkit-font-smoothing: none; -moz-osx-font-smoothing: grayscale; font-smooth: never; text-rendering: geometricPrecision; }
-        body, html {
-            margin: 0; padding: 0; width: 100%; height: 100%;
-            background-color: #050510; overflow: hidden;
-            font-family: 'DotGothic16', 'Press Start 2P', 'SimSun', '宋体', monospace;
-            color: white; user-select: none; -webkit-user-select: none; touch-action: none;
-        }
-        #game-container { position: relative; width: 100%; height: 100%; }
-        #gameCanvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; touch-action: none; }
-
-        /* ═══ 通用覆盖层 ═══ */
-        .overlay {
-            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
-            display: flex; flex-direction: column; justify-content: center; align-items: center;
-            background: rgba(5, 5, 16, 0.92); z-index: 10; text-align: center; padding: 20px;
-            backdrop-filter: blur(3px);
-            opacity: 0; pointer-events: none; visibility: hidden; transform: scale(0.97);
-            transition: opacity 0.2s ease, transform 0.2s ease, visibility 0.2s;
-        }
-        .overlay.active { opacity: 1; pointer-events: auto; visibility: visible; transform: scale(1); }
-
-        h1 { font-size: 18px; text-shadow: 2px 4px 0 #e60050; margin: 0 0 6px; line-height: 1.5; font-family: 'Press Start 2P', monospace; }
-        h2 { font-size: 14px; color: #00b0ff; margin: 0 0 18px; text-shadow: 2px 3px 0 #005a80; font-family: 'Press Start 2P', monospace; }
-        p { font-size: 10px; line-height: 1.8; color: #ccc; margin-bottom: 18px; max-width: 80%; }
-
-        /* ═══ 按钮系统 ═══ */
-        .btn-group { display: flex; flex-direction: column; gap: 10px; width: 80%; max-width: 260px; }
-        .btn {
-            background: #1a1a2e; color: white; border: 3px solid #fff; padding: 13px 16px; font-size: 10px;
-            font-family: inherit; border-radius: 6px; cursor: pointer; text-transform: uppercase;
-            position: relative; box-shadow: 4px 4px 0 #000;
-            transition: transform 0.1s, box-shadow 0.1s, filter 0.15s;
-            display: flex; align-items: center; justify-content: center; gap: 8px;
-        }
-        .btn:hover { filter: brightness(1.2); }
-        .btn:active { box-shadow: 0 0 0 transparent; transform: translate(4px, 4px); filter: brightness(1); }
-        .btn-red    { background: #9e0030; border-color: #ff4d6d; }
-        .btn-blue   { background: #00557a; border-color: #00b0ff; }
-        .btn-dark   { background: #222; border-color: #555; }
-        .btn-yellow { background: #7a4600; border-color: #ff9800; color: #ffd180; }
-        .btn-green  { background: #1b5e20; border-color: #00e676; color: #b2ff59; }
-        .btn-icon   { font-size: 14px; line-height: 1; flex-shrink: 0; }
-
-        /* ═══ 难度选择器 ═══ */
-        .diff-selector { display: flex; justify-content: space-between; gap: 5px; margin-bottom: 12px; width: 100%; max-width: 300px; }
-        .diff-btn {
-            flex: 1; padding: 10px 4px; background: #181828; color: #666; border: 3px solid #333;
-            font-family: inherit; font-size: 7px; cursor: pointer; border-radius: 6px; transition: all 0.15s;
-        }
-        .diff-btn:hover:not(.locked) { border-color: #777; color: #aaa; }
-        .diff-btn.selected { background: #9e0030; color: #fff; border-color: #ff4d6d; box-shadow: 2px 2px 0 rgba(0,0,0,0.8); }
-        .diff-btn.locked { opacity: 0.3; cursor: not-allowed; background: #000; border-style: dashed; }
-        #diff-desc { font-size: 8px; color: #ffeb3b; margin-bottom: 14px; max-width: 280px; }
-
-        /* ═══ 关卡卡片（主屏） ═══ */
-        .level-list { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 300px; margin-bottom: 14px; }
-        .level-card {
-            display: flex; align-items: center; gap: 12px;
-            background: #0d0d1a; border: 3px solid #333; border-radius: 4px;
-            padding: 14px 12px; cursor: pointer; box-shadow: 4px 4px 0 #000;
-            transition: border-color 0.1s, filter 0.1s, transform 0.1s, box-shadow 0.1s;
-            text-align: left;
-        }
-        .level-card:hover { filter: brightness(1.2); }
-        .level-card:active { transform: translate(4px,4px); box-shadow: 0 0 0 transparent; filter: brightness(1); }
-        .level-card.lc-red    { border-color: #9e0030; }
-        .level-card.lc-red:hover { border-color: #ff4d6d; }
-        .level-card.lc-purple { border-color: #4a1070; }
-        .level-card.lc-purple:hover { border-color: #ab47bc; }
-        .lc-icon { font-size: 26px; line-height: 1; flex-shrink: 0; width: 34px; text-align: center; }
-        .lc-body { flex: 1; min-width: 0; }
-        .lc-name { font-family: 'Press Start 2P', monospace; font-size: 8px; color: #fff; margin-bottom: 5px; line-height: 1.4; }
-        .lc-desc { font-size: 9px; color: #777; line-height: 1.4; }
-        .lc-go { font-family: 'Press Start 2P', monospace; font-size: 10px; color: #ffea00; flex-shrink: 0; }
-
-        /* 主屏底部开发者链接 */
-        .dev-row { display: flex; gap: 20px; margin-top: 4px; }
-        .dev-link { font-size: 8px; color: #444; cursor: pointer; font-family: 'Press Start 2P', monospace; border-bottom: 1px solid #333; padding-bottom: 1px; }
-        .dev-link:hover { color: #666; }
-
-        /* ═══ HUD ═══ */
-        #hud-top-left {
-            position: absolute; top: 25px; left: 20px; display: flex; flex-direction: column; gap: 6px;
-            align-items: flex-start; z-index: 5; pointer-events: none; opacity: 0.85;
-            transition: opacity 0.4s ease, transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
-        }
-        #side-btns-container {
-            position: absolute; top: 50%; right: 20px; transform: translateY(-50%);
-            z-index: 5; display: flex; flex-direction: column; gap: 12px;
-            transition: opacity 0.4s ease, transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
-        }
-        .hud-hidden { opacity: 0 !important; pointer-events: none !important; }
-        #hud-top-left.hud-hidden { transform: translateY(-20px); }
-        #side-btns-container.hud-hidden { transform: translate(20px, -50%); }
-        #hud-hp-val { font-family: 'Press Start 2P', monospace; font-size: 16px; color: #00e676; text-shadow: 2px 2px 0 #000; display: inline-block; }
-        #hud-pt-val { font-family: 'Press Start 2P', monospace; font-size: 12px; color: #e0e0e0; text-shadow: 2px 2px 0 #000; margin-bottom: 4px; display: inline-block; position: relative; }
-        .pixel-btn-cvs { cursor: pointer; transition: transform 0.1s, filter 0.2s; width: 48px; height: 48px; image-rendering: pixelated; display: block; }
-        .pixel-btn-cvs:hover { filter: brightness(1.2); }
-        .pixel-btn-cvs:active { transform: translate(3px,3px); filter: brightness(1); }
-
-        /* ═══ Boss HP ═══ */
-        #boss-hp-container { position: absolute; top: 30px; left: 50%; transform: translateX(-50%); width: 50%; max-width: 250px; height: 8px; background: #050505; border: 3px solid #222; z-index: 4; opacity: 0; transition: opacity 0.4s; box-shadow: 0 4px 0 rgba(0,0,0,0.5); pointer-events: none; border-radius: 4px; }
-        #boss-hp-delay { position: absolute; height: 100%; background: #fff; width: 100%; transition: width 0.5s linear; opacity: 0.8; }
-        #boss-hp-fill  { position: absolute; height: 100%; background: #ff1744; width: 100%; transition: width 0.1s linear; }
-        #boss-name-toast { position: absolute; top: 65px; width: 100%; text-align: center; color: #ff1744; font-family: 'Press Start 2P', monospace; font-size: 24px; letter-spacing: 2px; text-shadow: 3px 3px 0 #000, -2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000; opacity: 0; transition: opacity 1.5s; z-index: 10; pointer-events: none; }
-        .system-message { position: absolute; top: 105px; width: 100%; text-align: center; font-family: 'Press Start 2P', 'DotGothic16', monospace; font-size: 10px; opacity: 0; pointer-events: none; transition: opacity 0.5s; text-shadow: 2px 2px 0 #000; z-index: 4; }
-
-        /* ═══ 商店卡片 ═══ */
-        .card-container { display: flex; flex-direction: column; gap: 10px; width: 95%; max-width: 320px; }
-        @keyframes popAnim { 0%{transform:scale(1)} 50%{transform:scale(1.05);filter:brightness(1.5)} 100%{transform:scale(1)} }
-        .anim-pop { animation: popAnim 0.2s ease; }
-
-        .upgrade-card {
-            background: #0d0d20; border: 3px solid #2a2a40; padding: 11px 12px;
-            text-align: left; cursor: pointer; position: relative;
-            box-shadow: 4px 4px 0 #000; border-radius: 4px;
-            transition: transform 0.1s, box-shadow 0.1s, filter 0.15s;
-            display: flex; align-items: center; gap: 10px;
-        }
-        .upgrade-card:hover:not(.disabled) { filter: brightness(1.15); }
-        .upgrade-card:active { transform: translate(4px,4px); box-shadow: 0 0 0 transparent; filter: brightness(1); }
-        .upgrade-card.disabled { opacity: 0.5; filter: grayscale(70%); cursor: not-allowed; }
-        .upgrade-card.disabled:active { transform: none; box-shadow: 4px 4px 0 #000; }
-
-        .card-item-icon { font-size: 20px; line-height: 1; flex-shrink: 0; width: 28px; text-align: center; }
-        .card-info { flex: 1; min-width: 0; }
-        .card-title { font-family: 'Press Start 2P', monospace; font-size: 9px; margin-bottom: 4px; display: flex; align-items: center; gap: 6px; }
-        .card-rarity { font-size: 7px; border: 1px solid currentColor; border-radius: 3px; padding: 1px 4px; opacity: 0.9; flex-shrink: 0; }
-        .card-desc { color: #888; line-height: 1.5; font-size: 8px; }
-        .card-cost-box { display: flex; flex-direction: column; justify-content: center; align-items: center; background: rgba(0,0,0,0.5); padding: 6px 8px; min-width: 50px; text-align: center; border-radius: 6px; flex-shrink: 0; border: 2px solid #333; }
-        .card-cost { font-size: 10px; font-weight: bold; font-family: 'Press Start 2P', monospace; color: #ffea00; }
-        .card-cost-label { font-size: 6px; color: #666; margin-top: 3px; font-family: 'Press Start 2P', monospace; }
-        .card-max  { font-size: 6px; color: #555; font-family: 'Press Start 2P', monospace; margin-top: 2px; }
-        .equip-active  { border-color: #00e676 !important; background: linear-gradient(90deg,#001a0d,#0d0d20) !important; }
-        .equip-inactive { border-color: #333 !important; background: #0a0a18 !important; }
-        .tagged-item { box-shadow: 4px 4px 0 #ffea00 !important; border-color: #ffea00 !important; }
-
-        /* ═══ 装备芯片 ═══ */
-        .equip-chip { background: #111; border: 3px solid #555; border-radius: 6px; padding: 6px; display: flex; align-items: center; gap: 8px; cursor: pointer; transition: all 0.1s; width: calc(50% - 3px); }
-        .equip-chip:hover { border-color: #fff; filter: brightness(1.2); }
-        .equip-chip:active { transform: translateY(2px); }
-        .equip-chip.core-chip { border-color: #00b0ff; background: rgba(0,176,255,0.12); }
-        .equip-chip.ext-chip  { border-color: #ab47bc; background: rgba(171,71,188,0.12); }
-        .equip-chip.locked-chip { border-color: #ff1744 !important; background: rgba(255,23,68,0.12) !important; cursor: not-allowed; }
-        .empty-slot { background: rgba(255,255,255,0.03); border: 3px dashed #333; border-radius: 6px; width: calc(50% - 3px); height: 32px; display: flex; justify-content: center; align-items: center; color: #444; font-size: 14px; font-family: monospace; }
-
-        /* ═══ 通货膨胀条 ═══ */
-        #inflation-container { width: 95%; max-width: 320px; margin-bottom: 10px; background: #0d0d1f; border: 2px solid #333; border-radius: 6px; padding: 8px 10px; }
-        #inflation-bar-bg { width: 100%; height: 6px; background: #1a1a2e; border-radius: 3px; overflow: hidden; margin-top: 6px; }
-        #inflation-bar-fill { height: 100%; width: 0%; background: linear-gradient(90deg,#ff9800,#ff1744); transition: width 0.3s; border-radius: 3px; }
-        #inflation-text { font-size: 8px; color: #ff9800; text-align: right; font-family: 'Press Start 2P', monospace; }
-
-        /* ═══ 设置控件 ═══ */
-        .ctrl-hidden { display: none !important; }
-        .abyss-clear-title { color: #ffea00 !important; text-shadow: 2px 4px 0 #e65100 !important; }
-
-        /* 工坊文本框 */
-        #workshop-textarea { width: 90%; max-width: 400px; height: 50%; background: #000; color: #00e676; font-family: monospace; font-size: 10px; border: 2px solid #00b0ff; padding: 10px; resize: none; border-radius: 4px; outline: none; box-shadow: inset 0 0 10px rgba(0,229,255,0.2); white-space: pre; overflow-wrap: normal; overflow-x: auto; }
-        #workshop-textarea:focus { border-color: #00e5ff; }
-
-        /* ═══ 战术终端 ═══ */
-        #tactical-terminal { position: fixed; top: 4%; left: 3%; width: 94%; height: 92%; background: rgba(3,3,12,0.97); border: 2px solid #00e5ff; box-shadow: inset 0 0 30px rgba(0,229,255,0.06), 0 0 40px rgba(0,229,255,0.12); z-index: 10000; display: flex; flex-direction: column; font-family: 'Press Start 2P','DotGothic16',monospace; color: #fff; }
-        #terminal-tab-bar { display: flex; border-bottom: 2px solid #00e5ff; background: rgba(0,229,255,0.04); flex-shrink: 0; }
-        .term-tab { flex: 1; padding: 13px 6px; background: none; border: none; border-right: 1px solid rgba(0,229,255,0.25); color: #555; font-family: 'Press Start 2P',monospace; font-size: 8px; letter-spacing: 1px; cursor: pointer; transition: color 0.15s,background 0.15s; }
-        .term-tab:hover { color: #aaa; background: rgba(255,255,255,0.02); }
-        .term-close { padding: 13px 18px; background: rgba(255,23,68,0.1); border: none; border-left: 2px solid #ff1744; color: #ff1744; font-family: 'Press Start 2P',monospace; font-size: 12px; cursor: pointer; }
-        .term-close:hover { background: rgba(255,23,68,0.25); }
-        #terminal-viewport { flex: 1; padding: 18px 22px; overflow-y: auto; font-family: 'DotGothic16',monospace; font-size: 12px; }
-        #terminal-viewport::-webkit-scrollbar { width: 4px; }
-        #terminal-viewport::-webkit-scrollbar-thumb { background: #00e5ff44; border-radius: 2px; }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#05060f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>肉鸽战机</title>
+<link rel="stylesheet" href="style.css">
 </head>
-
 <body>
-<div id="game-container">
-    <canvas id="gameCanvas"></canvas>
+<div id="app">
+  <!-- ═════════ 街机机台：左侧计分面板（宽屏显示） ═════════ -->
+  <aside id="panel-l" class="side-panel" aria-hidden="true">
+    <div class="sp-brand"><b>PXROG</b><small>ARCADE SYSTEM · <span data-version></span></small></div>
+    <div class="sp-block"><small>HI-SCORE</small><b id="sp-hi">0000000</b></div>
+    <div class="sp-block"><small>SCORE</small><b id="sp-score">0000000</b></div>
+    <div class="sp-block"><small>STAGE</small><b id="sp-stage" class="cn">待机中</b></div>
+    <div class="sp-block"><small id="sp-wave-label">WAVE</small><b id="sp-wave">--</b></div>
+    <div class="sp-block"><small>LEVEL</small><b id="sp-diff" class="cn">老手</b></div>
+    <div class="sp-coin"><span class="blink">INSERT COIN</span><small>CREDIT 99</small></div>
+  </aside>
 
-    <!-- HUD 顶部左侧 -->
-    <div id="hud-top-left" class="hud-hidden">
-        <div id="hud-hp-val">100%</div>
-        <div id="hud-pt-val">0.0 PT</div>
-        <canvas id="hud-indicator" width="16" height="16"></canvas>
+  <!-- ═════════ 游戏屏幕（虚拟分辨率 400 × H，整体缩放） ═════════ -->
+  <main id="stage">
+    <canvas id="game"></canvas>
+
+    <!-- 战斗 HUD -->
+    <div id="hud" class="hud off">
+      <div class="hud-tl" id="hud-hp">
+        <div class="hp-head"><span class="hp-label" id="hud-hp-label">HP</span><b id="hud-hp-num">100</b></div>
+        <div class="hp-bar"><i class="hp-ghost" id="hud-hp-ghost"></i><i class="hp-fill" id="hud-hp-fill"></i></div>
+        <div class="pt-chip" id="hud-pt"><img data-icon="coin" alt=""><b id="hud-pt-val">0.0</b><small>PT</small></div>
+      </div>
+      <div class="hud-tr">
+        <div class="score-box"><small>SCORE</small><b id="hud-score">0000000</b></div>
+        <div class="combo" id="hud-combo"><b id="hud-combo-n">0</b><small>COMBO</small><i class="combo-t"><i id="hud-combo-t"></i></i></div>
+      </div>
+      <button class="hud-btn pause-btn" data-action="pause" aria-label="暂停"><img data-icon="pause" alt=""></button>
+
+      <div class="wave-pill" id="hud-wave">
+        <div class="wave-row"><span class="wave-idx" id="hud-wave-idx">WAVE 01/09</span><span class="wave-name" id="hud-wave-name">前奏试探</span></div>
+        <div class="wave-prog"><i id="hud-wave-prog"></i></div>
+      </div>
+
+      <div class="boss-bar off" id="boss-bar">
+        <div class="boss-head"><span class="boss-name" id="boss-name">废铁主宰者</span><span class="boss-phase" id="boss-phase">PHASE 1</span></div>
+        <div class="boss-track"><i class="boss-ghost" id="boss-ghost"></i><i class="boss-fill" id="boss-fill"></i><i class="boss-mark"></i></div>
+      </div>
+
+      <button class="hud-btn big term-btn" id="btn-terminal" data-action="terminal" aria-label="战术终端">
+        <img data-icon="terminal" alt=""><span class="lbl">终端</span><kbd class="khint">E</kbd><i class="alert"></i>
+      </button>
+      <button class="hud-btn big skill-btn" id="btn-skill" data-action="skill" aria-label="超载技能">
+        <i class="skill-fill" id="skill-fill"></i>
+        <img data-icon="bolt" alt=""><span class="lbl" id="skill-lbl">超载</span><kbd class="khint">SPACE</kbd>
+      </button>
     </div>
 
-    <div id="system-message" class="system-message"></div>
-
-    <!-- Boss 血条 -->
-    <div id="boss-hp-container">
-        <div id="boss-hp-delay"></div>
-        <div id="boss-hp-fill"></div>
+    <!-- 战场播报层 -->
+    <div id="banner" class="banner"><div class="bn-idx" id="bn-idx"></div><div class="bn-name" id="bn-name"></div><div class="bn-en" id="bn-en"></div><div class="bn-sub" id="bn-sub"></div></div>
+    <div id="warning" class="warning off">
+      <div class="wr-stripe"></div>
+      <div class="wr-core"><div class="wr-text">WARNING</div><div class="wr-name" id="wr-name">废铁主宰者</div><div class="wr-en" id="wr-en">SCRAP DOMINATOR APPROACHING</div></div>
+      <div class="wr-stripe"></div>
     </div>
-    <div id="boss-name-toast">废铁主宰者</div>
+    <div id="sysmsg" class="sysmsg"></div>
+    <div id="hint" class="hint off"><div class="hint-text" id="hint-text"></div></div>
+    <div id="debug-hud" class="debug-hud off"></div>
 
-    <!-- 右侧功能按钮 -->
-    <div id="side-btns-container" class="hud-hidden">
-        <canvas id="pause-btn-cvs"    class="pixel-btn-cvs" width="48" height="48"></canvas>
-        <canvas id="skill-btn-cvs"    class="pixel-btn-cvs" width="48" height="48"></canvas>
-        <canvas id="terminal-btn-cvs" class="pixel-btn-cvs" width="48" height="48"></canvas>
-    </div>
+    <!-- ── 启动 ── -->
+    <section id="scr-boot" class="screen boot on">
+      <div class="boot-log" id="boot-log"></div>
+      <div class="boot-bar"><i id="boot-bar"></i></div>
+      <div class="boot-start off" id="boot-start">
+        <div class="boot-logo">肉鸽战机</div>
+        <div class="blink press">PRESS START</div>
+        <small>点击屏幕或按任意键启动</small>
+      </div>
+    </section>
 
-    <!-- ══════════════════════════════════════
-         主屏幕
-    ══════════════════════════════════════ -->
-    <div id="start-screen" class="overlay active">
+    <!-- ── 标题 ── -->
+    <section id="scr-title" class="screen title">
+      <div class="title-wrap">
+        <header class="logo">
+          <div class="logo-kicker">PIXEL ROGUE STRIKER</div>
+          <h1 class="logo-main" data-text="肉鸽战机">肉鸽战机</h1>
+          <div class="logo-sub"><span>DATA AWAKENING</span><em data-version></em><em class="mod-tag off" id="mod-tag">MOD</em></div>
+        </header>
 
-        <h1>肉鸽战机</h1>
-        <div style="font-family:'Press Start 2P',monospace;font-size:7px;color:#555;letter-spacing:3px;margin-bottom:18px;">V4.2 · DATA AWAKENING</div>
-
-        <!-- 难度选择 -->
-        <div class="diff-selector" id="diff-selector">
-            <button class="diff-btn selected" onclick="selectDifficulty(0)">新兵</button>
-            <button class="diff-btn"          onclick="selectDifficulty(1)">老手</button>
-            <button class="diff-btn"          onclick="selectDifficulty(2)">精英</button>
-            <button class="diff-btn locked" id="diff-nightmare" onclick="selectDifficulty(3)">深渊</button>
+        <div class="diff-select" id="diff-select">
+          <button class="diff" data-diff="0"><b>新兵</b><small>ROOKIE</small></button>
+          <button class="diff" data-diff="1"><b>老手</b><small>VETERAN</small></button>
+          <button class="diff" data-diff="2"><b>精英</b><small>ELITE</small></button>
+          <button class="diff" data-diff="3"><b>深渊</b><small>ABYSS</small><img class="lock" data-icon="lock" alt=""></button>
         </div>
-        <p id="diff-desc" style="font-size:8px;color:#ffeb3b;margin-bottom:14px;">简单：新手教学，无集群敌人。</p>
+        <p class="diff-desc" id="diff-desc"></p>
 
-        <!-- 关卡选择 -->
-        <div class="level-list">
-            <div class="level-card lc-red" onclick="startGame('sector1')">
-                <div class="lc-icon">◈</div>
-                <div class="lc-body">
-                    <div class="lc-name">区域 1: 废星边缘</div>
-                    <div class="lc-desc">主线战役 · 9波次 + BOSS战</div>
-                </div>
-                <div class="lc-go">▶</div>
-            </div>
-
-            <div class="level-card lc-purple" onclick="startGame('neon_crash')">
-                <div class="lc-icon">♪</div>
-                <div class="lc-body">
-                    <div class="lc-name">霓虹幻灭</div>
-                    <div class="lc-desc">音乐同步 · 碰撞交响曲</div>
-                </div>
-                <div class="lc-go">▶</div>
-            </div>
-        </div>
-
-        <!-- 开发者入口（小字） -->
-        <div class="dev-row">
-            <span class="dev-link" onclick="startGame('debug')">⚠ 调试模式</span>
-            <span class="dev-link" onclick="openWorkshop()">⚙ 数据工坊</span>
-        </div>
-    </div>
-
-    <!-- ══════════════════════════════════════
-         极客工坊
-    ══════════════════════════════════════ -->
-    <div id="workshop-menu" class="overlay">
-        <div style="font-family:'Press Start 2P',monospace;font-size:9px;color:#ffea00;letter-spacing:2px;margin-bottom:6px;">⚙ JSON 数据控制台</div>
-        <p style="font-size:8px;color:#666;margin-bottom:8px;max-width:380px;">修改参数后点击[注入覆写]生效。敌人数值、商品价格、物理手感均可调整。</p>
-        <textarea id="workshop-textarea" spellcheck="false"></textarea>
-        <div style="display:flex;gap:10px;margin-top:12px;width:90%;max-width:400px;">
-            <button class="btn btn-red"  style="flex:1;" onclick="applyWorkshopData()">⬆ 注入覆写</button>
-            <button class="btn btn-dark" style="flex:1;" onclick="closeWorkshop()">✕ 关闭控制台</button>
-        </div>
-        <div id="workshop-status" style="font-size:8px;color:#00e676;margin-top:10px;font-family:'Press Start 2P';"></div>
-    </div>
-
-    <!-- ══════════════════════════════════════
-         暂停菜单
-    ══════════════════════════════════════ -->
-    <div id="pause-menu" class="overlay">
-        <h2>⏸ 系统已挂起</h2>
-        <div class="btn-group">
-            <button class="btn btn-green" onclick="togglePause()">
-                <span class="btn-icon">▶</span>恢复连接
-            </button>
-            <button class="btn btn-blue" onclick="openSettings('PAUSED')">
-                <span class="btn-icon">⚙</span>系统设置
-            </button>
-            <button class="btn btn-dark" onclick="quitGame()">
-                <span class="btn-icon">✕</span>中止任务
-            </button>
-        </div>
-        <div id="pause-score-display" style="margin-top:18px;font-size:9px;color:#ffea00;font-family:'Press Start 2P',monospace;opacity:0.8;">得分: 0 PTS</div>
-    </div>
-
-    <!-- ══════════════════════════════════════
-         系统设置
-    ══════════════════════════════════════ -->
-    <div id="settings-menu" class="overlay">
-        <h2 id="settings-title">⚙ 系统设置</h2>
-        <div id="settings-main-list" class="btn-group">
-            <button class="btn" onclick="enterSettingsSub('control')"><span class="btn-icon">◈</span>操控设定</button>
-            <button class="btn" onclick="enterSettingsSub('game')"><span class="btn-icon">◆</span>系统与画面</button>
-            <button class="btn btn-blue" style="margin-top:14px;" onclick="closeSettings()"><span class="btn-icon">▶</span>返回游戏</button>
-        </div>
-        <div id="settings-sub-game" class="ctrl-hidden" style="width:100%;display:flex;flex-direction:column;align-items:center;">
-            <div class="btn-group">
-                <button class="btn btn-dark" id="toggle-dmg-btn" onclick="toggleSetting('dmgText')">伤害飘字: 开</button>
-                <button class="btn btn-dark" id="toggle-shake-btn" onclick="toggleSetting('shake')">屏幕震动: 开</button>
-            </div>
-            <button class="btn btn-blue" style="margin-top:24px;width:80%;max-width:250px;" onclick="backToSettingsMain()">← 返回上级</button>
-        </div>
-        <div id="settings-sub-control" class="ctrl-hidden" style="width:100%;display:flex;flex-direction:column;align-items:center;">
-            <div class="diff-selector" style="margin-bottom:6px;width:80%;max-width:200px;">
-                <button id="ctrl-mode-abs" class="diff-btn selected" onclick="setControlMode('absolute')">绝对定位</button>
-                <button id="ctrl-mode-rel" class="diff-btn" onclick="setControlMode('relative')">滑动牵引</button>
-            </div>
-            <div class="diff-selector" style="margin-bottom:14px;width:80%;max-width:200px;">
-                <button id="ctrl-touch-single" class="diff-btn selected" onclick="setTouchMode('single')">单点锁定</button>
-                <button id="ctrl-touch-multi"  class="diff-btn" onclick="setTouchMode('multi')">多指映射</button>
-            </div>
-            <div id="settings-abs-ui" style="display:flex;flex-direction:column;align-items:center;width:100%;">
-                <p style="color:#aaa;font-size:8px;margin-bottom:10px;">控制手指纵向偏移补偿</p>
-                <div id="offset-widget" style="position:relative;width:80px;height:80px;margin:0 auto;touch-action:none;background:rgba(0,0,0,0.5);border-radius:50%;box-shadow:inset 0 0 0 4px #444,4px 4px 0 #000;">
-                    <canvas id="offsetCanvas" width="80" height="80"></canvas>
-                    <div id="offset-val" style="position:absolute;top:0;left:0;width:100%;height:100%;display:flex;justify-content:center;align-items:center;font-family:'Press Start 2P';font-size:16px;">90</div>
-                </div>
-            </div>
-            <div id="settings-rel-ui" class="ctrl-hidden" style="display:flex;flex-direction:column;align-items:center;width:100%;">
-                <p style="color:#aaa;font-size:8px;margin-bottom:10px;">调节指尖滑动灵敏度</p>
-                <div id="sens-widget" style="position:relative;width:80px;height:80px;margin:0 auto;touch-action:none;background:rgba(0,0,0,0.5);border-radius:50%;box-shadow:inset 0 0 0 4px #444,4px 4px 0 #000;">
-                    <canvas id="sensCanvas" width="80" height="80"></canvas>
-                    <div id="sens-val" style="position:absolute;top:0;left:0;width:100%;height:100%;display:flex;justify-content:center;align-items:center;font-family:'Press Start 2P';font-size:12px;">1.5x</div>
-                </div>
-            </div>
-            <button class="btn btn-blue" style="margin-top:24px;width:80%;max-width:250px;" onclick="backToSettingsMain()">← 确认并返回</button>
-        </div>
-    </div>
-
-    <!-- ══════════════════════════════════════
-         装备背包（loadout）
-    ══════════════════════════════════════ -->
-    <div id="loadout-menu" class="overlay">
-        <h2 style="font-size:12px;">⚔ 战术总线</h2>
-        <div style="width:95%;max-width:320px;background:rgba(0,0,0,0.5);border:3px solid #2a2a40;border-radius:8px;padding:12px;margin-bottom:10px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-                <span style="color:#00b0ff;font-size:8px;font-family:'Press Start 2P',monospace;">■ 核心插槽</span>
-                <span id="loadout-slots-text" style="color:#fff;font-size:8px;font-family:'Press Start 2P',monospace;">0 / 3</span>
-            </div>
-            <div id="core-slots-grid" style="display:flex;gap:6px;flex-wrap:wrap;min-height:34px;margin-bottom:10px;"></div>
-            <div style="border-top:2px dashed #2a2a40;padding-top:8px;margin-bottom:8px;">
-                <span style="color:#ab47bc;font-size:8px;font-family:'Press Start 2P',monospace;">■ 外部协处理</span>
-            </div>
-            <div id="ext-slots-grid" style="display:flex;gap:6px;flex-wrap:wrap;min-height:20px;"></div>
-        </div>
-        <div style="width:95%;max-width:320px;text-align:left;margin-bottom:6px;">
-            <span style="color:#555;font-size:8px;font-family:'Press Start 2P',monospace;">▼ 闲置库</span>
-        </div>
-        <div class="card-container" id="loadout-inventory-list" style="overflow-y:auto;max-height:28%;padding-bottom:10px;"></div>
-        <div class="btn-group" style="margin-top:10px;">
-            <button class="btn btn-blue" onclick="closeLoadout()"><span class="btn-icon">✓</span>应用调整</button>
-        </div>
-    </div>
-
-    <!-- ══════════════════════════════════════
-         商店菜单（terminal 后备入口）
-    ══════════════════════════════════════ -->
-    <div id="shop-menu" class="overlay">
-        <!-- 标题区 -->
-        <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
-            <span style="font-size:22px;">⬡</span>
-            <h1 style="color:#00b0ff;text-shadow:2px 4px 0 #003355;font-size:16px;margin:0;">黑市补给</h1>
+        <div class="modes" id="modes">
+          <button class="mode-card" data-level="sector1">
+            <span class="mc-no">01</span>
+            <span class="mc-body"><b>区域 1 · 废星边缘</b><small>CAMPAIGN · 9 波攻势 + BOSS</small></span>
+            <span class="mc-best"><small>BEST</small><b data-best="sector1">--</b></span>
+          </button>
+          <button class="mode-card neon" data-level="neon_crash">
+            <span class="mc-no">02</span>
+            <span class="mc-body"><b>霓虹幻灭 · 碰撞交响曲</b><small>RHYTHM · 踩准节拍撞击敌机</small></span>
+            <span class="mc-best"><small>BEST</small><b data-best="neon_crash">--</b></span>
+          </button>
+          <button class="mode-card endless" data-level="endless">
+            <span class="mc-no">03</span>
+            <span class="mc-body"><b>无尽深空 · 导演模式</b><small>ENDLESS · 存活越久越强</small></span>
+            <span class="mc-best"><small>BEST</small><b data-best="endless">--</b></span>
+          </button>
         </div>
 
-        <!-- 通货膨胀条 -->
-        <div id="inflation-container">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-                <span style="color:#ff9800;font-size:8px;font-family:'Press Start 2P',monospace;">⚠ 市场热度</span>
-                <span id="inflation-text" style="font-size:8px;font-family:'Press Start 2P',monospace;color:#ff9800;">0%</span>
-            </div>
-            <div id="inflation-bar-bg"><div id="inflation-bar-fill"></div></div>
+        <nav class="title-foot">
+          <button class="chip-btn" data-action="settings"><img data-icon="chip" alt="">设置</button>
+          <button class="chip-btn" data-action="workshop"><img data-icon="terminal" alt="">数据工坊</button>
+          <button class="chip-btn" data-action="debug"><img data-icon="bolt" alt="">调试沙盒</button>
+        </nav>
+        <div class="title-hint" id="title-hint">选择任务出击</div>
+      </div>
+    </section>
+
+    <!-- ── 暂停 ── -->
+    <section id="scr-pause" class="screen dim">
+      <div class="panel narrow">
+        <h2 class="panel-title"><span>暂停</span><small>PAUSED</small></h2>
+        <dl class="kv" id="pause-stats"></dl>
+        <div class="stack">
+          <button class="btn primary" data-action="resume">继续战斗</button>
+          <button class="btn" data-action="settings">系统设置</button>
+          <button class="btn" data-action="restart" data-confirm="再按一次确认重开">重新开始</button>
+          <button class="btn danger" data-action="quit" data-confirm="再按一次确认撤离">撤离战场</button>
         </div>
+      </div>
+    </section>
 
-        <!-- 可用 PT -->
-        <div style="display:flex;align-items:center;gap:8px;margin-bottom:16px;">
-            <span style="font-size:16px;">◉</span>
-            <span style="font-size:9px;color:#aaa;font-family:'Press Start 2P',monospace;">算力:</span>
-            <span id="shop-pts" style="color:#00e676;font-size:14px;font-family:'Press Start 2P',monospace;">0.0</span>
-            <span style="color:#00e676;font-size:10px;font-family:'Press Start 2P',monospace;">PT</span>
+    <!-- ── 战术终端 ── -->
+    <section id="scr-terminal" class="screen dim terminal">
+      <div class="term-frame">
+        <header class="term-head">
+          <div class="term-title"><i class="led"></i><b>战术终端</b><small>TACTICAL TERMINAL</small></div>
+          <button class="icon-btn" data-action="terminal-close" aria-label="关闭"><img data-icon="close" alt=""></button>
+        </header>
+        <div class="term-wallet">
+          <div class="wallet-pt"><img data-icon="coin" alt=""><b id="term-pt">0.0</b><small>算力</small></div>
+          <div class="heat"><small>市场热度</small><div class="heat-bar"><i id="heat-bar"></i></div><b id="heat-val">+0%</b></div>
         </div>
+        <nav class="term-tabs">
+          <button class="term-tab red" data-tab="shop"><kbd>1</kbd>黑市</button>
+          <button class="term-tab blue" data-tab="tech"><kbd>2</kbd>超频</button>
+          <button class="term-tab cyan" data-tab="loadout"><kbd>3</kbd>装配</button>
+        </nav>
+        <div class="term-body" id="term-body"></div>
+        <footer class="term-foot">
+          <span class="term-tip" id="term-tip">终端开启时战斗暂停</span>
+          <button class="btn primary sm" data-action="terminal-close">返回战斗<kbd>E</kbd></button>
+        </footer>
+      </div>
+    </section>
 
-        <!-- 商品卡片 -->
-        <div class="card-container" id="shop-cards" style="overflow-y:auto;max-height:40%;padding-bottom:10px;"></div>
-
-        <!-- 操作按钮 -->
-        <div style="display:flex;gap:10px;margin-top:14px;width:95%;max-width:320px;">
-            <button id="refresh-btn" class="btn btn-dark" style="flex:1;font-size:9px;" onclick="refreshShop()">
-                <span class="btn-icon">⟳</span>刷新 (-1.0)
-            </button>
-            <button class="btn" style="flex:1;font-size:9px;" onclick="closeShop()">
-                <span class="btn-icon">✕</span>离开
-            </button>
+    <!-- ── 设置 ── -->
+    <section id="scr-settings" class="screen dim">
+      <div class="panel">
+        <h2 class="panel-title"><span>系统设置</span><small>SETTINGS</small></h2>
+        <nav class="seg tabs" id="set-tabs">
+          <button data-stab="control">操控</button><button data-stab="video">画面</button><button data-stab="audio">声音</button>
+        </nav>
+        <div class="stab" data-stab-body="control">
+          <div class="row"><label>控制方式</label>
+            <div class="seg" data-setting="controlMode"><button data-val="relative">滑动牵引</button><button data-val="absolute">绝对定位</button></div></div>
+          <div class="row" data-when="controlMode=relative"><label>滑动灵敏度<b data-out="controlSens"></b></label>
+            <input type="range" min="0.8" max="3" step="0.1" data-setting="controlSens"></div>
+          <div class="row" data-when="controlMode=absolute"><label>手指上方偏移<b data-out="controlOffsetY"></b></label>
+            <input type="range" min="0" max="160" step="5" data-setting="controlOffsetY"></div>
+          <div class="row"><label>多点触控</label>
+            <div class="seg" data-setting="touchMode"><button data-val="single">单指锁定</button><button data-val="multi">多指接力</button></div></div>
+          <div class="keys-legend keys-desk">
+            <div><kbd>WASD</kbd><kbd class="cn">方向键</kbd><span>移动</span></div>
+            <div><kbd>SHIFT</kbd><span>精确移动 · 显示判定点</span></div>
+            <div><kbd>SPACE</kbd><span>超载技能</span></div>
+            <div><kbd>E</kbd><kbd>TAB</kbd><span>战术终端</span></div>
+            <div><kbd>ESC</kbd><kbd>P</kbd><span>暂停</span></div>
+            <div><kbd class="cn">鼠标</kbd><span>按住左键 · 战机跟随</span></div>
+            <div><kbd class="cn">手柄</kbd><span>摇杆移动 · A 超载 · Y 终端</span></div>
+          </div>
+          <div class="keys-legend keys-touch">
+            <div><kbd class="cn">拖动</kbd><span>屏幕任意处滑动 · 战机跟随</span></div>
+            <div><kbd class="cn">右下</kbd><span>超载技能（能量满时）</span></div>
+            <div><kbd class="cn">左下</kbd><span>战术终端 · 战斗暂停</span></div>
+            <div><kbd class="cn">右上</kbd><span>暂停菜单</span></div>
+          </div>
         </div>
-    </div>
-
-    <!-- ══════════════════════════════════════
-         游戏结束
-    ══════════════════════════════════════ -->
-    <div id="game-over-screen" class="overlay">
-        <h1 style="color:#e60050" id="game-over-title">连接丢失</h1>
-        <p id="final-score" style="color:#fff;font-size:11px;line-height:2;">最终得分: 0 PTS<br>存活时间: 00:00</p>
-        <div class="btn-group" style="margin-top:14px;">
-            <button class="btn btn-red"  onclick="startGame(currentLevel)"><span class="btn-icon">⟳</span>重新部署</button>
-            <button class="btn btn-dark" onclick="quitGame()"><span class="btn-icon">←</span>返回主屏</button>
+        <div class="stab" data-stab-body="video">
+          <div class="row"><label>伤害飘字</label><button class="toggle" data-toggle="dmgText"><i></i></button></div>
+          <div class="row"><label>屏幕震动</label><button class="toggle" data-toggle="shake"><i></i></button></div>
+          <div class="row"><label>闪光特效</label><button class="toggle" data-toggle="flash"><i></i></button></div>
+          <div class="row"><label>CRT 扫描线</label><button class="toggle" data-toggle="crt"><i></i></button></div>
         </div>
-    </div>
+        <div class="stab" data-stab-body="audio">
+          <div class="row"><label>主音量<b data-out="volMaster"></b></label><input type="range" min="0" max="1" step="0.05" data-setting="volMaster"></div>
+          <div class="row"><label>音乐<b data-out="volBgm"></b></label><input type="range" min="0" max="1" step="0.05" data-setting="volBgm"></div>
+          <div class="row"><label>音效<b data-out="volSfx"></b></label><input type="range" min="0" max="1" step="0.05" data-setting="volSfx"></div>
+        </div>
+        <div class="panel-foot">
+          <button class="btn sm" data-action="settings-reset">恢复默认</button>
+          <button class="btn primary sm" data-action="settings-back">返回</button>
+        </div>
+      </div>
+    </section>
 
-</div><!-- /game-container -->
+    <!-- ── 结算 ── -->
+    <section id="scr-results" class="screen dim">
+      <div class="results" id="results">
+        <div class="res-kicker" id="res-kicker">MISSION COMPLETE</div>
+        <h2 class="res-title" id="res-title">任务完成</h2>
+        <div class="res-stage" id="res-stage"></div>
+        <div class="res-main">
+          <div class="rank" id="res-rank"><small>RANK</small><b>S</b></div>
+          <div class="res-score"><small>SCORE</small><b id="res-score">0</b><em id="res-record" class="off">NEW RECORD</em></div>
+        </div>
+        <dl class="kv res-stats" id="res-stats"></dl>
+        <div class="res-unlock off" id="res-unlock"></div>
+        <div class="stack row">
+          <button class="btn primary" data-action="retry">再次出击</button>
+          <button class="btn" data-action="title">返回基地</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── 数据工坊 ── -->
+    <section id="scr-workshop" class="screen dim">
+      <div class="panel tall">
+        <h2 class="panel-title"><span>数据工坊</span><small>WORKSHOP</small></h2>
+        <p class="note">直接编辑游戏数据（敌机血量与权重、物价、经济、物理手感）。应用后从下一局开始生效，并保存在本机。</p>
+        <textarea id="ws-text" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+        <div class="ws-status" id="ws-status"></div>
+        <div class="panel-foot">
+          <button class="btn sm" data-action="ws-reset">恢复默认</button>
+          <button class="btn sm" data-action="ws-back">返回</button>
+          <button class="btn primary sm" data-action="ws-apply">应用</button>
+        </div>
+      </div>
+    </section>
+
+    <div id="crt" class="crt"></div>
+  </main>
+
+  <!-- ═════════ 街机机台：右侧操作面板（宽屏显示） ═════════ -->
+  <aside id="panel-r" class="side-panel" aria-hidden="true">
+    <div class="sp-title">CONTROLS</div>
+    <ul class="sp-keys">
+      <li><kbd>WASD</kbd><span>移动</span></li>
+      <li><kbd>SHIFT</kbd><span>精确移动</span></li>
+      <li><kbd>SPACE</kbd><span>超载技能</span></li>
+      <li><kbd>E</kbd><span>战术终端</span></li>
+      <li><kbd>ESC</kbd><span>暂停</span></li>
+      <li><kbd>MOUSE</kbd><span>按住拖动</span></li>
+    </ul>
+    <div class="sp-title">BUILD</div>
+    <div class="sp-build" id="sp-build"><span class="sp-empty">尚未装配模块</span></div>
+    <div class="sp-stats" id="sp-stats"></div>
+  </aside>
+</div>
 
 <script src="mod_workshop.js"></script>
 <script src="config.js"></script>
+<script src="audio.js"></script>
 <script src="entities.js"></script>
+<script src="ui.js"></script>
 <script src="main.js"></script>
-
-<!-- ══════════════════════════════════════
-     战术终端（全屏浮层）
-══════════════════════════════════════ -->
-<div id="tactical-terminal" class="hud-hidden">
-    <div id="terminal-tab-bar">
-        <button id="term-tab-shop"    class="term-tab" onclick="switchTerminalTab('shop')">⬡ 黑市</button>
-        <button id="term-tab-tech"    class="term-tab" onclick="switchTerminalTab('tech')">◉ 超频</button>
-        <button id="term-tab-loadout" class="term-tab" onclick="switchTerminalTab('loadout')">⚔ 装配</button>
-        <button class="term-close" onclick="toggleTerminal()">✕</button>
-    </div>
-    <div id="terminal-viewport"></div>
-</div>
-
 </body>
 </html>
