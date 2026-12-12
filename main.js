@@ -180,6 +180,15 @@ const Input = {
             else if (c === 'Space' || c === 'KeyJ' || c === 'KeyK') activateSkill();
             else if (c === 'KeyE' || c === 'Tab' || c === 'KeyB') toggleTerminal();
             else if (c === 'Escape' || c === 'KeyP') togglePause();
+        } else if (gameState === 'DRAFT') {
+            if (!Draft.ready()) return;
+            const m = /^(Digit|Numpad)([1-4])$/.exec(c);
+            if (m) Draft.pick(+m[2] - 1);
+            else if (c === 'ArrowLeft' || c === 'KeyA') UI.draftNav(-1);
+            else if (c === 'ArrowRight' || c === 'KeyD') UI.draftNav(1);
+            else if (c === 'Enter' || c === 'Space') Draft.pick(UI.draftSel);
+            else if (c === 'KeyR') Draft.reroll();
+            else if (c === 'KeyX' || c === 'Backspace') Draft.skip();
         } else if (gameState === 'TERMINAL') {
             if (c === 'Escape' || c === 'KeyE' || c === 'Tab' || c === 'KeyB') toggleTerminal();
             else if (c === 'Digit1' || c === 'Digit2' || c === 'Digit3') { UI.termTab = ['shop', 'tech', 'loadout'][+c.slice(-1) - 1]; sfx('click'); UI.renderTerminal(); }
@@ -224,6 +233,7 @@ const Input = {
                 if (edge(2)) Arsenal.fire(1); if (edge(1)) Arsenal.fire(2); if (edge(5)) Arsenal.fire(3); if (edge(7)) Arsenal.fire(4);
                 if (edge(3) || edge(8)) toggleTerminal(); if (edge(9)) togglePause();
             }
+            else if (gameState === 'DRAFT') { if (Draft.ready()) { if (edge(14) || edge(4)) UI.draftNav(-1); if (edge(15) || edge(5)) UI.draftNav(1); if (edge(0)) Draft.pick(UI.draftSel); if (edge(3)) Draft.reroll(); if (edge(1)) Draft.skip(); } }
             else if (gameState === 'TERMINAL' && (edge(3) || edge(8) || edge(1))) toggleTerminal();
             else if (gameState === 'PAUSED' && UI.current === 'pause' && (edge(9) || edge(1))) togglePause();
             else if (gameState === 'RESULTS' && edge(0)) restartGame();
@@ -257,7 +267,7 @@ const Systems = {
             const col = d.isBattery ? '#00e5ff' : (d.isHealer ? '#3dff8a' : (d.particleColor || '#7d86b8'));
             createExplosion(d.x, d.y, col, big ? 30 : 12, big ? 'big' : 'mid');
             if (isAttract) return;
-            sfx(big ? 'explodeL' : 'explodeS');
+            sfx(big ? 'explodeL' : 'explodeS', { x: d.x });
             triggerShake(big ? 7 : 2, big ? 10 : 4);
             if (big && d.killedByPlayer) hitStop(3);
         });
@@ -276,6 +286,7 @@ const Systems = {
                 let v = (d.weight || 1) * eco.pt_per_weight * DIFF_CONFIG[currentDifficulty].ptMod;
                 if (d.isElite) v *= 20;
                 if (d.isBossMinion) v *= 1.5;
+                v *= Mods.dropMul(d);
                 items.push(new Item(d.x, d.y, v >= 1 ? 'pt_core' : 'pt_shard', v));
             }
         });
@@ -284,14 +295,14 @@ const Systems = {
             if (!d.killedByPlayer || isAttract || d.isBoss) return;
             const eco = WORKSHOP.data.economy;
             stats.kills++;
-            comboCount++; comboTimer = COMBO_WINDOW; stats.maxCombo = Math.max(stats.maxCombo, comboCount);
+            comboCount++; comboTimer = COMBO_WINDOW + Mods.comboWindow(); stats.maxCombo = Math.max(stats.maxCombo, comboCount);
             let pts = (d.weight || 1) * 10 * (1 + Math.min(comboCount, 100) / 50);
             if (d.cause === 'perfect') pts *= 2;
             if (d.isElite) pts *= 5;
             score += Math.round(pts);
             const every = eco.combo_reward_every || 40;
             if (comboCount % every === 0) {
-                const k = comboCount / every, value = eco.combo_reward_base + eco.combo_reward_step * (k - 1);
+                const k = comboCount / every, value = (eco.combo_reward_base + eco.combo_reward_step * (k - 1)) * Mods.comboMul();
                 const color = k >= 5 ? '#ff2a55' : (k >= 3 ? '#ffd23f' : '#00e5ff');
                 items.push(new Item(d.x, d.y, 'combo_reward', value, color));
                 pushFloatingText(d.x, d.y - 24, `${comboCount} COMBO`, color, false, false, '', 9);
@@ -299,6 +310,8 @@ const Systems = {
             }
             gainSkillEnergy(eco.kill_energy || 1);
         });
+        // —— 流派芯片：击杀触发 ——
+        EventBus.on('ENTITY_DIED', d => Mods.onKill(d));
         EventBus.on('ENTITY_DAMAGED', d => {
             if (!d.isPlayer) return;
             triggerShake(7, 10); flashScreen('255,42,85', 0.22); damageVignette = 1; hitStop(2);
@@ -324,6 +337,10 @@ const Systems = {
                 if (lv > 0) { const amt = player.heal(player.maxHp * 0.08 * lv); if (amt > 0) showSystemMessage(`>> 屏障再生：耐久 +${Math.round(amt)}`, '#3dff8a'); }
                 const ra = player.ship.restArmor || 0;
                 if (ra > 0) { const got = player.addArmor(ra); if (got > 0) setTimeout(() => showSystemMessage(`>> 壁垒协议：护甲 +${Math.round(got)}`, '#ffd23f'), 600); }
+                Mods.onRest();
+                const every = (WORKSHOP.data.modules || {}).draftEveryRest || 2;
+                stats.rests = (stats.rests || 0) + 1;
+                if ((stats.rests - 1) % every === 0) Draft.queue('rest', 80);
                 UI.pulseTerminal();
                 if (!tutorial.rest) setTimeout(() => { if (gameState === 'PLAYING') { tutorial.rest = true; saveTutorial(); UI.hint(`休整期：打开<b>战术终端</b>${isTouchDevice ? '（左下角）' : '（E 键）'}<br>用算力 PT 强化战机`, 6000); } }, 1800);
             } else if (meta.isBoss) {
@@ -368,6 +385,7 @@ const Systems = {
             UI.waveBanner({ name: '主宰者已击破', en: 'DOMINATOR DOWN', color: '#ffd23f', isToast: true, kicker: `BOSS MK.${b.tier}`, sub: '黑市已补货 · 护甲 +50' });
             player.addArmor(50);
             restockShop();
+            Mods.onRest(); Draft.queue('boss', 150);
             AudioSystem.playTrack('bgm', { restart: false, fade: 1.5 });
             if (director) director.nextBoss = gameTimeSeconds + getCassette().director.bossEvery;
         });
@@ -379,7 +397,7 @@ const Systems = {
 // raw：不受「快速充能」加成（擦弹充能等）
 function gainSkillEnergy(n, raw) {
     if (!player || player.skillActiveTimer > 0) return;
-    const mult = raw ? 1 : 1 + (player.upgrades.rapid_charge || 0) * 0.15;
+    const mult = raw ? 1 : 1 + (player.upgrades.rapid_charge || 0) * 0.15 + Mods.chargeBonus();
     player.skillEnergy = Math.min(player.maxSkillEnergy, player.skillEnergy + n * mult);
 }
 
@@ -507,7 +525,9 @@ function updateEndlessDirector() {
             boss.hp *= ((WORKSHOP.data.boss || {}).endlessMul || 0.55) / (boss.mk >= 2 ? 1.35 : 1); boss.maxHp = boss.hp;
             enemies.push(boss);
         }
-        if (gameTimeSeconds > 0 && gameTimeSeconds % 60 === 0 && !isBossSpawned) { restockShop(); showSystemMessage('>> 黑市已补货', '#ff2a55'); }
+        if (gameTimeSeconds > 0 && gameTimeSeconds % 60 === 0 && !isBossSpawned) { restockShop(); Mods.onRest(); showSystemMessage('>> 黑市已补货', '#ff2a55'); }
+        const de = (WORKSHOP.data.modules || {}).endlessDraftEvery || 100;
+        if (gameTimeSeconds > 0 && gameTimeSeconds % de === 0 && currentLevel !== 'debug') Draft.queue('timer', 30);
     }
     if (isBossSpawned) return;
     d.points += d.score * diff.spawnMod * cfg.rate / 60;
@@ -616,6 +636,7 @@ const Attract = {
 function itemAllowed(item, ignoreUnlock) {
     const cas = getCassette(), list = cas.shopItems || 'ALL';
     if (item.hangarOnly) return false;
+    if (item.req && !item.req()) return false;
     if (list !== 'ALL' && !list.includes(item.id)) return false;
     if (list === 'ALL' && item.listOnly) return false;
     if (list === 'ALL' && !ignoreUnlock && !cas.ignoreUnlocks) {
@@ -628,7 +649,8 @@ function itemAllowed(item, ignoreUnlock) {
 function getWeightedRandomItem(excludeIds) {
     const avail = upgradePool.filter(it => !excludeIds.includes(it.id) && itemAllowed(it));
     if (!avail.length) return null;
-    const w = it => (RARITY[it.rarity] ? RARITY[it.rarity].weight : 10);
+    const pw = (WORKSHOP.data.modules || {}).shopPerkWeight ?? 0.5;
+    const w = it => (RARITY[it.rarity] ? RARITY[it.rarity].weight : 10) * Mods.shopBias(it) * (it.type === 'perk' ? pw : 1);
     let roll = Math.random() * avail.reduce((s, it) => s + w(it), 0);
     for (const it of avail) { roll -= w(it); if (roll <= 0) return it; }
     return avail[avail.length - 1];
@@ -655,9 +677,9 @@ function getShopCost(opt) {
     if (opt.prices && opt.prices.length) base = opt.prices[Math.min(itemLevel(opt), opt.prices.length - 1)];
     else { const e = player.equipment[opt.id]; base = opt.type === 'equip' ? (!e || !e.owned ? opt.initialCost : opt.cost + e.level * (opt.costStep || 0)) : opt.cost; }
     const diffMult = currentDifficulty === 3 ? 1.2 : 1.0;
-    return Math.round(base * diffMult * (1 + shopInflation / 100) * 10) / 10;
+    return Math.round(base * diffMult * Mods.priceMul() * (1 + shopInflation / 100) * 10) / 10;
 }
-function refreshCost() { return Math.round(BASE_REFRESH_COST * (currentDifficulty === 3 ? 1.2 : 1) * 10) / 10; }
+function refreshCost() { return Mods.st.freeRefresh > 0 ? 0 : Math.round(BASE_REFRESH_COST * (currentDifficulty === 3 ? 1.2 : 1) * 10) / 10; }
 // 战役：黑市只在休整期开放（科技树 / 装配随时可用）
 function shopLocked() {
     const cas = getCassette();
@@ -689,7 +711,7 @@ function buyShopItem(index) {
     if (player.pt < cost) { denyBuy(); return; }
     spend(cost);
     stats.purchases++;
-    shopInflation += WORKSHOP.data.economy.inflation_growth;
+    shopInflation += WORKSHOP.data.economy.inflation_growth * Mods.inflMul();
     if (opt.type === 'equip') {
         const e = player.equipment[opt.id];
         if (!e.owned) {
@@ -707,6 +729,7 @@ function buyShopItem(index) {
     if (taggedItemId === opt.id) taggedItemId = null;
     currentShopItems[index] = { soldOut: true, id: opt.id, name: opt.name, rarity: opt.rarity };
     sfx('buy');
+    Mods.refresh();
     UI.renderTerminal();
 }
 function refreshShop() {
@@ -714,8 +737,8 @@ function refreshShop() {
     if (shopLocked()) { denyBuy(); return; }
     const rc = refreshCost();
     if (player.pt < rc) { denyBuy(); return; }
-    spend(rc);
-    shopInflation += WORKSHOP.data.economy.refresh_inflation;
+    if (Mods.st.freeRefresh > 0) Mods.st.freeRefresh--;
+    else { spend(rc); shopInflation += WORKSHOP.data.economy.refresh_inflation * Mods.inflMul(); }
     generateShopItems();
     sfx('refresh');
     UI.renderTerminal();
@@ -749,6 +772,7 @@ function toggleEquip(id) {
         if (player.usedSlots + e.slotCost > player.maxSlots) { denyBuy(); return; }
         e.equipped = true; sfx('equip');
     }
+    Mods.refresh();
     UI.renderTerminal();
 }
 function canAffordSomething() {
@@ -763,7 +787,7 @@ function activateSkill() {
     if (!player || gameState !== 'PLAYING' || endingState !== 'none') return;
     if (player.skillEnergy >= player.maxSkillEnergy && player.skillCdTimer <= 0 && player.skillActiveTimer <= 0) {
         player.skillEnergy = 0;
-        const dur = 600 + (player.upgrades.skill_duration || 0) * 60;
+        const dur = 600 + (player.upgrades.skill_duration || 0) * 60 + Mods.skillDur();
         player.skillActiveTimer = dur; player.skillMaxTimer = dur;
         player.invincible = Math.max(player.invincible, 60);
         stats.skills++;
@@ -776,6 +800,7 @@ function activateSkill() {
         for (let i = 0; i < 24; i++) { const a = TAU / 24 * i, sp = 4 + Math.random() * 4; particles.push(new Particle(player.x, player.y, i % 3 ? '#00e5ff' : '#ffd23f', Math.cos(a) * sp, Math.sin(a) * sp, 24, 'spark')); }
         triggerShake(10, 12); flashScreen('0,229,255', 0.35); hitStop(4);
         sfx('skill');
+        Mods.onSkill();
         UI.waveBanner({ name: '超载', en: 'OVERDRIVE', color: '#ffd23f', isToast: true, kicker: getCassette().mode === 'rhythm' ? 'ALL RAMS PERFECT' : `CRIT +80% · RATE +${player.tech.spd_skill ? 75 : 25}%` });
         if (!tutorial.skill) { tutorial.skill = true; saveTutorial(); UI.clearHint(); }
     } else {
@@ -899,7 +924,7 @@ function frame(ts) {
 
 function tick() {
     frameCount++;
-    if (nuclearBW > 0 && gameState !== 'PAUSED' && gameState !== 'TERMINAL') nuclearBW--;
+    if (nuclearBW > 0 && gameState !== 'PAUSED' && gameState !== 'TERMINAL' && gameState !== 'DRAFT') nuclearBW--;
     Input.poll();
     if (gameState === 'BOOT') return;
     const live = gameState === 'PLAYING' || (gameState === 'TITLE' && isAttract);
@@ -928,9 +953,10 @@ function tick() {
         if (--player.skillActiveTimer === 0) {
             player.skillCdTimer = Math.round(600 * (1 - Math.min(0.5, (player.upgrades.skill_cd || 0) * 0.10)));
             sfx('skillEnd');
+            Mods.onSkillEnd();
         }
     } else if (player.skillCdTimer > 0) player.skillCdTimer--;
-    else if (endingState === 'none') gainSkillEnergy(0.035);
+    else if (endingState === 'none') gainSkillEnergy(0.035 * Mods.naturalCharge());
     const full = player.skillEnergy >= player.maxSkillEnergy && player.skillCdTimer <= 0 && player.skillActiveTimer <= 0;
     if (full && !wasSkillFull) {
         sfx('skillReady'); uiOffsets.skill.vy -= 8;
@@ -948,7 +974,7 @@ function tick() {
 
 function updateWorld(active) {
     const alive = player && (player.hp > 0 || player.demo) && endingState !== 'playerDead';
-    if (active && alive) { player.update(); Arsenal.update(); }
+    if (active && alive) { player.update(); Arsenal.update(); Mods.tick(); }
     for (const b of bullets) b.update();
     for (const e of enemies) if (e.active) e.update();
     for (const b of enemyBullets) b.update();
@@ -978,12 +1004,13 @@ function collide() {
             if (!e.active || e.hp <= 0 || b.hitEnemies.has(e)) continue;
             const hw = e.w * e.scale / 2 + b.w / 2, hh = e.h * e.scale / 2 + b.h / 2;
             if (Math.abs(b.x - e.x) > hw || Math.abs(b.y - e.y) > hh) continue;
-            const crit = Math.random() < b.critRate;
+            const crit = b.forceCrit || Math.random() < b.critRate;
             const dmg = crit ? b.damage * b.critDamage : b.damage;
             b.hitEnemies.add(e);
             e.takeDamage(dmg, true, crit, b.dmgType || 'normal');
+            const proc = !b.isRFA && b.color !== 'wing' && !b.noProc;   // 副武器 / 浮游炮 / 衍生子弹不触发爆裂、余烬与芯片
+            if (proc) Mods.onHit(e, dmg, crit, 'bullet');
             if (b.isP2) { b.active = false; triggerP2Explosion(b.x, b.y, b.damage); break; }
-            const proc = !b.isRFA && b.color !== 'wing';   // 副武器 / 浮游炮子弹不触发爆裂与余烬
             if (proc && aoeLv > 0) triggerAOE(b.x, b.y);
             if (proc && burnLv > 0 && Math.random() < burnLv * 0.25 * 0.35) {
                 let n = 0; for (const f of effects) if (f instanceof BurnZone) n++;
@@ -1065,6 +1092,7 @@ function render() {
     const showArms = player && endingState !== 'playerDead' && (player.hp > 0 || player.demo) && gameState !== 'RESULTS';
     if (showArms) Arsenal.drawUnder(g);
     for (const e of enemies) e.draw(g);
+    Mods.drawStatus(g);
     g.globalCompositeOperation = 'lighter';
     for (const b of bullets) b.drawGlow(g);
     g.globalCompositeOperation = 'source-over';
@@ -1095,7 +1123,7 @@ function render() {
         g.fillStyle = `rgba(${flashColor},${flashAlpha})`; g.fillRect(0, 0, W, height);
         if (gameState === 'PLAYING' || gameState === 'RESULTS') flashAlpha *= 0.86;
     }
-    if (player && !isAttract && (gameState === 'PLAYING' || gameState === 'TERMINAL' || gameState === 'PAUSED')) UI.updateHUD();
+    if (player && !isAttract && (gameState === 'PLAYING' || gameState === 'TERMINAL' || gameState === 'PAUSED' || gameState === 'DRAFT')) UI.updateHUD();
     if (frameCount % 6 === 0) UI.updatePanels();
     if (currentLevel === 'debug' && !isAttract && gameState === 'PLAYING' && frameCount % 10 === 0) {
         UI.el.debugHud.textContent = `FPS ${fps}\nENEMY ${enemies.length}\nBULLET ${bullets.length}/${enemyBullets.length}\nFX ${particles.length}\nT ${gameTimeSeconds}s  THREAT ${director ? director.score.toFixed(2) : '-'}\nPTS ${director ? director.points.toFixed(1) : '-'}\n[G]BOSS [N]+10PT [X]CLEAR`;
@@ -1130,6 +1158,7 @@ function resetWorld() {
     endingState = 'none'; endingTimer = 0; shakeTimer = 0; hitStopFrames = 0; flashAlpha = 0; damageVignette = 0;
     isBossSpawned = false; bossRef = null; specialKamikazeMisses = 0; levelHpMultiplier = 1;
     shopInflation = 0; currentShopItems = []; taggedItemId = null;
+    Mods.reset(); Draft.pending = 0; Draft.at = 0;
     stats = newStats(); uiOffsets = newOffsets(); director = null; rhythm = null; sectionName = null;
     wasSkillFull = false;
 }
@@ -1223,6 +1252,7 @@ function startGame(levelId, opts) {
     if (cas.state) Object.assign(cas.state, { currentWave: 0, waveTimer: 0, spawned: 0, lastSpawn: 0, timerDone: false, waitFrames: 0, announced: false });
     if (ck && cas.state) restoreCheckpoint(ck);
     Arsenal.reset(player);
+    Mods.refresh(false);
     DirectorSystem.load(cas.choreography);
     if (cas.mode === 'endless') director = { points: 0, state: 'BUILDUP', stateTimer: 0, score: 1, healType: null, bossTier: 0, nextBoss: cas.director.bossEvery };
     generateShopItems();
@@ -1354,6 +1384,8 @@ function finishRun(victory) {
     if (stats.armorAbsorbed >= 1) arms.push(['护甲承伤', `${Math.round(stats.armorAbsorbed)}`, 'gold']);
     if (stats.crystals) arms.push(['紫晶', `${stats.crystals}`, 'violet']);
     rows.push(...arms.slice(0, 3));
+    const top = Mods.ranked().filter(t => Mods.t(t) > 0).slice(0, 2);
+    if (top.length) rows.push(['流派', top.map(t => `${TAGS[t].name} ${['', 'I', 'II', 'III'][Mods.t(t)]}`).join(' · '), 'cyan']);
     if (cas.mode === 'rhythm') rows.splice(2, 0, ['PERFECT 撞击', `${stats.perfects} / ${stats.rams}`, 'gold'], ['漏怪', `${stats.leaks}`, 'red']);
     else rows.splice(2, 0, ['受击次数', `${stats.hits}`, stats.hits ? 'red' : 'green']);
     let title, kicker;

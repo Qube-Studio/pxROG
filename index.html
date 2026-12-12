@@ -194,6 +194,23 @@
       </div>
     </section>
 
+    <!-- ── 补给协议（三选一芯片） ── -->
+    <section id="scr-draft" class="screen dim draft">
+      <div class="draft-frame">
+        <header class="draft-head">
+          <small>SUPPLY PROTOCOL</small>
+          <b>补给协议</b>
+          <span>选择 1 枚战术芯片 · 同流派凑齐 2 / 4 / 6 件激活套装</span>
+        </header>
+        <div class="draft-sets" id="draft-sets"></div>
+        <div class="draft-cards" id="draft-cards"></div>
+        <footer class="draft-foot">
+          <button class="btn sm" data-action="draft-reroll" id="draft-reroll">重新生成<b class="cost" id="draft-reroll-cost">2 PT</b><kbd>R</kbd></button>
+          <button class="btn sm" data-action="draft-skip" id="draft-skip">放弃<b class="cost" id="draft-skip-pt">+2.5 PT</b><kbd>X</kbd></button>
+        </footer>
+      </div>
+    </section>
+
     <!-- ── 设置 ── -->
     <section id="scr-settings" class="screen dim">
       <div class="panel">
@@ -307,6 +324,7 @@
 <script src="audio.js"></script>
 <script src="entities.js"></script>
 <script src="arsenal.js"></script>
+<script src="modules.js"></script>
 <script src="ui.js"></script>
 <script src="main.js"></script>
 </body>

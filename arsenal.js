@@ -21,15 +21,18 @@ const Arsenal = {
     A() { return WORKSHOP.data.arsenal; },
 
     // —— 强化系数 ——
-    wingEff() { return 1 + (player.upgrades.wingman || 0) * this.A().wingLv.effect; },
-    wingCd() { return Math.max(0.4, 1 - (player.upgrades.wingman || 0) * this.A().wingLv.cd); },
+    wingEff() { return 1 + (player.upgrades.wingman || 0) * this.A().wingLv.effect + Mods.wingDmg(); },
+    wingCd() { return Math.max(0.4, 1 - (player.upgrades.wingman || 0) * this.A().wingLv.cd - Mods.wingCdRed()); },
     wingLv() { return Math.min(3, player.upgrades.wingman || 0); },
     // 主炮伤害加成倍率（基础攻击科技 + 高能弹头），按比例传导给武装
     mainMul() {
         const p = player, b = p.baseStats.damage || 12;
         return (b + [0, 2, 5, 9][p.tech.atk_dmg || 0]) * (1 + p.eq('high_explosive') * 0.2) / b;
     },
-    subMul() { return (1 + (player.upgrades.arms_up || 0) * this.A().armsLv.dmg) * (1 + this.A().subShare * (this.mainMul() - 1)); },
+    subMul() { return (1 + (player.upgrades.arms_up || 0) * this.A().armsLv.dmg) * (1 + this.A().subShare * (this.mainMul() - 1)) * (1 + Mods.subDmg()); },
+    // 手动武装：实际消耗 / 冷却（含军械流派与芯片）
+    costOf(g) { return Math.round(this.A()[g.type].cost * Mods.armsCostMul() * 100) / 100; },
+    cdOf(g) { return Math.round(this.A()[g.type].cd * (g.kind === 'wingman' ? this.wingCd() : this.subCd()) * Mods.manualCdMul()); },
     wingShare() { return 1 + (this.A().wingShare || 0) * (this.mainMul() - 1); },
     subCd() { return Math.max(0.4, 1 - (player.upgrades.arms_up || 0) * this.A().armsLv.cd); },
     magnetBonus() { let n = 0; for (const u of this.units) if (u.type === 'mr5') n += this.A().mr5.magnet; return n; },
@@ -51,8 +54,10 @@ const Arsenal = {
             return r;
         };
         const lw = base ? 0 : this.wingLv(), la = base ? 0 : (p.upgrades.arms_up || 0), mm = base ? 1 : this.mainMul();
-        const wEff = 1 + lw * A.wingLv.effect, wCd = Math.max(0.4, 1 - lw * A.wingLv.cd), wSh = 1 + (A.wingShare || 0) * (mm - 1);
-        const sMul = (1 + la * A.armsLv.dmg) * (1 + A.subShare * (mm - 1)), sCd = Math.max(0.4, 1 - la * A.armsLv.cd);
+        const M = base ? null : Mods;
+        const wEff = 1 + lw * A.wingLv.effect + (M ? M.wingDmg() : 0), wCd = Math.max(0.4, 1 - lw * A.wingLv.cd - (M ? M.wingCdRed() : 0)), wSh = 1 + (A.wingShare || 0) * (mm - 1);
+        const sMul = (1 + la * A.armsLv.dmg) * (1 + A.subShare * (mm - 1)) * (1 + (M ? M.subDmg() : 0)), sCd = Math.max(0.4, 1 - la * A.armsLv.cd);
+        const mCd = M ? M.manualCdMul() : 1, zap = M ? M.zapMul() : 1, bl = M ? M.blastMul() : 1, rfaR = M ? M.rfaRate() : 1;
         const slots = p.shootSlots || 1, lz = eq('laser'), pu = eq('pulse'), sp = eq('spread');
         const gtN = this.groups.reduce((n, g) => n + (g.type === 'gt2' ? g.size : 0), 0);
         // 主炮（激光 / 脉冲点射 / 散射 / 爆裂 / 原型二式）+ 浮游炮
@@ -72,6 +77,7 @@ const Arsenal = {
                 main = (pu ? bc * 60 / cyc * 1.25 : 60 / rate) * shots * dmg * crit * (1 + eq('aoe') * 0.2);
             }
             if (eq('proto2')) main *= currentDifficulty === 3 ? 1.6 : 1.75;
+            if (M) main *= M.fpMain();
             return main + gtN * dmg / (p.ship.dmgMul || 1) * A.gt2.dmgMul * wEff * crit * 60 / Math.max(6, rate * A.gt2.rateMul * wCd);
         };
         const U = 0.25;
@@ -81,14 +87,14 @@ const Arsenal = {
         for (const g of this.groups) {
             const n = g.size, d = A[g.type];
             switch (g.type) {
-                case 'as1': arms += n * d.dmg[lw] * wSh * 60 / (d.swoopCD[lw] * (1 + d.respawn) + d.arc[lw]); break;
-                case 'rfa': arms += n * d.dmg * sMul * 60 / (d.interval * sCd); break;
-                case 'ts7': arms += n * d.dmg * sMul * 60 / (d.interval * sCd) * 0.4; break;   // 射程短，只有贴近时生效
-                case 'avenger': arms += n * d.dmg * sMul * 60 / (d.cd * sCd) * USE; break;
-                case 'asr': arms += n * d.fan.length * d.dmg * 0.8 * sMul * 60 / (d.cd * sCd) * USE; break;
-                case 'rg2': arms += n * d.dmg * sMul * 60 / (d.cd * sCd) * USE; break;
-                case 'gw9': arms += n * (d.implode + d.tickDmg * 20) * sMul * 60 / (d.cd * sCd) * USE; break;
-                case 'pnam': arms += n * d.nukeDmg * wEff * wSh * 60 / (d.cd * wCd) * USE * 0.6; break;   // 6 PT 一发，用得更省
+                case 'as1': arms += n * d.dmg[lw] * wSh * (M ? 1 + M.wingDmg() : 1) * 60 / (d.swoopCD[lw] * (1 + d.respawn * (1 - 0.3 * (M ? M.lv('p_recycle') : 0))) + d.arc[lw]); break;
+                case 'rfa': arms += n * d.dmg * sMul * 60 / (d.interval * sCd / rfaR); break;
+                case 'ts7': arms += n * d.dmg * sMul * zap * 60 / (d.interval * sCd) * 0.4; break;   // 射程短，只有贴近时生效
+                case 'avenger': arms += n * d.dmg * sMul * bl * 60 / (d.cd * sCd * mCd) * USE; break;
+                case 'asr': arms += n * d.fan.length * d.dmg * 0.8 * sMul * bl * 60 / (d.cd * sCd * mCd) * USE; break;
+                case 'rg2': arms += n * d.dmg * sMul * 60 / (d.cd * sCd * mCd) * USE; break;
+                case 'gw9': arms += n * (d.implode + d.tickDmg * 20) * sMul * bl * 60 / (d.cd * sCd * mCd) * USE; break;
+                case 'pnam': arms += n * d.nukeDmg * wEff * wSh * bl * 60 / (d.cd * wCd * mCd) * USE * 0.6; break;   // 6 PT 一发，用得更省
             }
         }
         return arms;
@@ -121,6 +127,21 @@ const Arsenal = {
         this.manual.forEach((g, i) => { g.key = i + 1; });
         EventBus.emit('ARSENAL_CHANGED', {});
     },
+    // 蜂巢扩编 / 蜂群 II：额外浮游炮（不占挂点）
+    syncBonus() {
+        if (!player || player.demo || !player.ship) return;
+        const n = Mods.bonusGT();
+        let g = this.groups.find(x => x.bonus);
+        if ((g ? g.size : 0) === n) return;
+        if (g) { this.groups.splice(this.groups.indexOf(g), 1); this.units = this.units.filter(u => u.g !== g); }
+        if (n > 0) {
+            g = { kind: 'wingman', type: 'gt2', gi: 99, size: n, cd: 0, cdMax: 1, target: null, bonus: true };
+            this.groups.push(g);
+            for (let s = 0; s < n; s++) { const u = this.makeUnit('gt2', g, s, this.units.length); this.units.push(u); }
+            if (gameState === 'PLAYING' || gameState === 'DRAFT' || gameState === 'TERMINAL') effects.push(new RingFX(player.x, player.y, 40, '#ffd23f', 14, 2));
+        }
+        EventBus.emit('ARSENAL_CHANGED', {});
+    },
     makeUnit(type, g, s, idx) {
         return { type, g, s, idx, x: player.x, y: player.y + 20, vx: 0, vy: 0, state: type === 'as1' ? 'orbit' : 'idle',
                  cd: 30 + idx * 12, timer: 20 + idx * 9, ang: idx * 1.9, bob: Math.random() * TAU, arc: null, target: null };
@@ -132,13 +153,25 @@ const Arsenal = {
         if (!g || !player || player.hp <= 0 || gameState !== 'PLAYING' || endingState !== 'none') return false;
         const def = this.A()[g.type];
         if (g.cd > 0) { sfx('deny'); EventBus.emit('ARMS_DENY', { key: g.key, reason: 'cd' }); return false; }
-        if (player.pt + 1e-6 < def.cost) { sfx('deny'); EventBus.emit('ARMS_DENY', { key: g.key, reason: 'pt' }); return false; }
-        player.pt = Math.max(0, Math.round((player.pt - def.cost) * 1000) / 1000);
-        stats.ptSpent += def.cost; stats.armsFired = (stats.armsFired || 0) + 1;
-        g.cdMax = Math.round(def.cd * (g.kind === 'wingman' ? this.wingCd() : this.subCd()));
+        const cost = this.costOf(g);
+        if (player.pt + 1e-6 < cost) { sfx('deny'); EventBus.emit('ARMS_DENY', { key: g.key, reason: 'pt' }); return false; }
+        player.pt = Math.max(0, Math.round((player.pt - cost) * 1000) / 1000);
+        stats.ptSpent += cost; stats.armsFired = (stats.armsFired || 0) + 1;
+        g.cdMax = this.cdOf(g);
         g.cd = g.cdMax;
         const share = { target: this.pickTarget(g.type === 'avenger' ? 'tough' : 'threat') };
         for (let s = 0; s < g.size; s++) this.queue.push({ at: this.t + s * (def.stagger || 0), fn: () => this.launch(g, s, share) });
+        // 双联击发：免费追加一轮齐射
+        if (Mods.lv('p_twinlink') && Math.random() < 0.3) {
+            const d0 = 24 + g.size * (def.stagger || 0);
+            for (let s = 0; s < g.size; s++) this.queue.push({ at: this.t + d0 + s * (def.stagger || 0), fn: () => this.launch(g, s, share) });
+            pushFloatingText(player.x, player.y - 30, 'TWIN-LINK', '#e05cff', false, false, '', 7);
+        }
+        // 军械 III：发射后有几率立即就绪
+        if (Mods.t('ORDN') >= 3 && Math.random() < 0.25) {
+            g.cd = 0;
+            pendingFX.push({ at: frameCount + 10, fn: () => { if (player) pushFloatingText(player.x, player.y - 40, 'RELOAD', '#e05cff', false, false, '', 7); } });
+        }
         EventBus.emit('ARMS_FIRED', { key: g.key, type: g.type });
         return true;
     },
@@ -178,7 +211,8 @@ const Arsenal = {
         // 敌机速度采样（威胁度计算用）
         for (const e of enemies) { e._vx = e.x - (e._lx === undefined ? e.x : e._lx); e._vy = e.y - (e._ly === undefined ? e.y : e._ly); e._lx = e.x; e._ly = e.y; }
         for (let i = this.queue.length - 1; i >= 0; i--) if (this.queue[i].at <= this.t) { const q = this.queue[i]; this.queue.splice(i, 1); q.fn(); }
-        for (const g of this.groups) if (g.cd > 0) g.cd--;
+        const ct = Mods.cdTick();
+        for (const g of this.groups) if (g.cd > 0) g.cd = Math.max(0, g.cd - ct);
         if (player.hp <= 0) return;
 
         // 组目标：按威胁排名分配，不同组锁定不同敌机
@@ -201,7 +235,7 @@ const Arsenal = {
     },
 
     updateSubweapons(ranked) {
-        const A = this.A(), mul = this.subMul(), cdm = this.subCd();
+        const A = this.A(), mul = this.subMul(), cdm = this.subCd() * Mods.autoArmsMul();
         for (const g of this.groups) {
             if (g.kind !== 'subweapon') continue;
             if (g.type === 'rfa') {
@@ -215,7 +249,7 @@ const Arsenal = {
                     const dx = tx - gx, dy = ty - gy, d = Math.hypot(dx, dy) || 1;
                     const b = new Bullet(gx, gy, dx / d * A.rfa.speed, dy / d * A.rfa.speed, 2, 7, A.rfa.dmg * mul, 0, 1, 0, 1, 'rfa');
                     b.isRFA = true; b.dmgType = 'rfa'; bullets.push(b);
-                    g.timers[s] = Math.round(A.rfa.interval * cdm);
+                    g.timers[s] = Math.round(A.rfa.interval * cdm / Mods.rfaRate());
                     if (!player.demo && this.t % 3 === 0) sfx('rfa');
                 }
             } else if (g.type === 'ts7') {
@@ -228,7 +262,7 @@ const Arsenal = {
                     const hit = new Set([first]), pts = [[cx, cy], [first.x, first.y]];
                     let dmg = A.ts7.dmg * mul, cur = first;
                     cur.takeDamage(dmg, true, false, 'zap');
-                    for (let j = 0; j < A.ts7.jumps; j++) {
+                    for (let j = 0, nj = A.ts7.jumps + Mods.extraJumps(); j < nj; j++) {
                         let nx = null, nd = A.ts7.jumpR * A.ts7.jumpR;
                         for (const e of ranked) { if (hit.has(e)) continue; const d = (e.x - cur.x) ** 2 + (e.y - cur.y) ** 2; if (d < nd) { nd = d; nx = e; } }
                         if (!nx) break;
@@ -243,7 +277,7 @@ const Arsenal = {
     },
 
     updateUnits(ranked) {
-        const A = this.A(), eff = this.wingEff(), cdm = this.wingCd(), lv = this.wingLv();
+        const A = this.A(), eff = this.wingEff(), cdm = this.wingCd() * Mods.autoArmsMul(), lv = this.wingLv();
         const orbiters = this.units.filter(u => u.type === 'as1' && u.state === 'orbit');
         // DS-1 目标：有自爆机时集火最危险的一架；否则各自拦截不同的高威胁敌弹
         const dsUnits = this.units.filter(u => u.type === 'ds1');
@@ -288,7 +322,7 @@ const Arsenal = {
                         }
                         let bvx = 0, bvy = -13;
                         if (tg) { const dx = tg.x - u.x, dy = tg.y - u.y + 6, d = Math.hypot(dx, dy) || 1; bvx = dx / d * 13; bvy = dy / d * 13; }
-                        const b = new Bullet(u.x, u.y - 6, bvx, bvy, 2, 7, player.getStat('damage') / (player.ship.dmgMul || 1) * A.gt2.dmgMul * eff, 0, 1, player.critRate, player.critDamage, 'wing');
+                        const b = new Bullet(u.x, u.y - 6, bvx, bvy, 2, 7, player.getStat('damage') / (player.ship.dmgMul || 1) * A.gt2.dmgMul * eff, Mods.gtPierce(), 0.8, player.critRate, player.critDamage, 'wing');
                         b.dmgType = 'gt2';
                         if (player.eq('homing')) { b.isHoming = true; b.homingTurn = 0.12; }
                         bullets.push(b);
@@ -352,10 +386,10 @@ const Arsenal = {
             for (const s of this.shots) if (s instanceof PnamDrone && s.active && (s.x - bx) ** 2 + (s.y - by) ** 2 < 400) { s.nuke(); this.as1Die(u, swoopCD); return; }
             const hit = tg && tg.active && (bx - tg.x) ** 2 + (by - tg.y) ** 2 < 100 + (tg.w * tg.scale / 2) ** 2 * 0.4;
             if (hit || t >= 1) {
-                const sh = this.wingShare(), dmg = A.dmg[lv] * sh, spl = A.splash[lv] * sh;
+                const sh = this.wingShare() * (1 + Mods.wingDmg()), rc = Mods.lv('p_recycle'), dmg = A.dmg[lv] * sh, spl = A.splash[lv] * sh * (1 + rc * 0.3), sr = A.splashR * Mods.blastR() * (1 + rc * 0.15);
                 if (tg && tg.active && hit) tg.takeDamage(dmg, true, false, 'wingman');
-                for (const e of enemies) if (e.active && e !== tg && (e.x - u.x) ** 2 + (e.y - u.y) ** 2 < A.splashR * A.splashR) e.takeDamage(spl, Math.random() < 0.4, false, 'wingman');
-                effects.push(new RingFX(u.x, u.y, A.splashR, '#ffd23f', 14, 2));
+                for (const e of enemies) if (e.active && e !== tg && (e.x - u.x) ** 2 + (e.y - u.y) ** 2 < sr * sr) e.takeDamage(spl, Math.random() < 0.4, false, 'wingman');
+                effects.push(new RingFX(u.x, u.y, sr, '#ffd23f', 14, 2));
                 createExplosion(u.x, u.y, '#ffd23f', 8, 'small');
                 if (!player.demo) sfx('explodeS');
                 this.as1Die(u, swoopCD);
@@ -364,7 +398,7 @@ const Arsenal = {
             if (--u.timer <= 0) { u.state = 'orbit'; u.cd = swoopCD; u.x = player.x; u.y = player.y + 10; u.ang = Math.random() * TAU; }
         }
     },
-    as1Die(u, swoopCD) { u.state = 'dead'; u.timer = Math.round(swoopCD * this.A().as1.respawn); u.arc = null; u.target = null; },
+    as1Die(u, swoopCD) { u.state = 'dead'; u.timer = Math.round(swoopCD * this.A().as1.respawn * (1 - 0.3 * Mods.lv('p_recycle'))); u.arc = null; u.target = null; },
 
     // —— 绘制 ——
     drawUnder(ctx) {
@@ -480,10 +514,12 @@ class Missile {
     explode(hitE) {
         const A = WORKSHOP.data.arsenal.avenger, mul = Arsenal.subMul();
         this.active = false;
+        const sr = A.splashR * Mods.blastR();
         if (hitE) hitE.takeDamage(A.dmg * mul, true, false, 'missile');
-        for (const e of enemies) if (e.active && e !== hitE && (e.x - this.x) ** 2 + (e.y - this.y) ** 2 < A.splashR * A.splashR) e.takeDamage(A.splash * mul, Math.random() < 0.4, false, 'missile');
+        for (const e of enemies) if (e.active && e !== hitE && (e.x - this.x) ** 2 + (e.y - this.y) ** 2 < sr * sr) e.takeDamage(A.splash * mul, Math.random() < 0.4, false, 'missile');
         createExplosion(this.x, this.y, '#b45cff', 10);
-        effects.push(new RingFX(this.x, this.y, A.splashR, '#e4c2ff', 14, 2));
+        effects.push(new RingFX(this.x, this.y, sr, '#e4c2ff', 14, 2));
+        Mods.cluster(this.x, this.y, A.dmg * mul);
         sfx('explodeS');
     }
     draw(ctx) {
@@ -516,11 +552,13 @@ class Rocket {
     explode(hitE) {
         const A = WORKSHOP.data.arsenal.asr, mul = Arsenal.subMul();
         this.active = false;
+        const ar = A.aoeR * Mods.blastR();
         if (hitE) hitE.takeDamage(A.dmg * mul, true, false, 'rocket');
-        for (const e of enemies) if (e.active && e !== hitE && (e.x - this.x) ** 2 + (e.y - this.y) ** 2 < A.aoeR * A.aoeR) e.takeDamage(A.aoe * mul, false, false, 'rocket');
-        for (const b of enemyBullets) if (b.active && (b.x - this.x) ** 2 + (b.y - this.y) ** 2 < A.aoeR * A.aoeR) b.hurt(999);
+        for (const e of enemies) if (e.active && e !== hitE && (e.x - this.x) ** 2 + (e.y - this.y) ** 2 < ar * ar) e.takeDamage(A.aoe * mul, false, false, 'rocket');
+        for (const b of enemyBullets) if (b.active && (b.x - this.x) ** 2 + (b.y - this.y) ** 2 < ar * ar) b.hurt(999);
         createExplosion(this.x, this.y, '#ff2a55', 7);
-        effects.push(new RingFX(this.x, this.y, A.aoeR, '#ff9aaf', 12, 2));
+        effects.push(new RingFX(this.x, this.y, ar, '#ff9aaf', 12, 2));
+        if (hitE) Mods.cluster(this.x, this.y, A.dmg * mul);
         if (frameCount % 2 === 0) sfx('explodeS');
     }
     draw(ctx) {

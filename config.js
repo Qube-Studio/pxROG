@@ -39,16 +39,16 @@ const SHIP_ORDER = ['rt1', 'rtg2', 'vx3', 'hb4'];
 const SHIPS_TEXT = {
     rt1:  { name: '拯救者', en: 'RT-1 RESCUER', role: '均衡', color: '#00e5ff',
             desc: '三组独立僚机、两组双联副武器，插槽最多，什么打法都能接住。',
-            passive: '急救协议', passiveDesc: '修复包回复量 +30%' },
+            passive: '急救协议', passiveDesc: '修复包回复量 +30%；补给协议多给 1 个选项' },
     rtg2: { name: '双子座', en: 'RTG-II GEMINI', role: '火力', color: '#3dff8a',
             desc: '双联主炮全伤害齐射，两架僚机锁定同一目标；副武器挂点只有一个。',
-            passive: '双联主炮', passiveDesc: '主炮两路齐射，激光改为双束' },
+            passive: '双联主炮', passiveDesc: '主炮两路齐射，激光改为双束；自带「弹幕」流派 1 件', tag: 'BARRAGE' },
     vx3:  { name: '魅影', en: 'VX-3 PHANTOM', role: '机动', color: '#b45cff',
             desc: '体型最小、速度最快，靠擦弹给超载充能；耐久最低，容错很小。',
-            passive: '擦弹充能', passiveDesc: '敌弹贴身掠过时为超载充能' },
+            passive: '擦弹充能', passiveDesc: '敌弹贴身掠过时为超载充能；自带「擦弹」流派 1 件', tag: 'GRAZE' },
     hb4:  { name: '堡垒', en: 'HB-4 BASTION', role: '重装', color: '#ffd23f',
             desc: '重型主炮射速慢、单发伤害高；开局自带护甲，休整期持续加固。移动迟缓、插槽最少。',
-            passive: '壁垒', passiveDesc: '开局 50 护甲，每次休整 +25（上限 150）' }
+            passive: '壁垒', passiveDesc: '开局 50 护甲，每次休整 +25；自带「壁垒」流派 1 件', tag: 'BULWARK' }
 };
 
 // ══════════════════════════════════════════════════════

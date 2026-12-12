@@ -17,7 +17,6 @@ class Player {
         this.targetX = this.x; this.targetY = this.y;
         this.prevX = this.x; this.vx = 0; this.bank = 0;
         this.hitW = ship.hitW || 10; this.hitH = ship.hitH || 12; this.hitOff = 1;
-        this.speedMul = ship.speed || 1;
         this.shootSlots = ship.shootSlots || 1;
 
         const d = DIFF_CONFIG[currentDifficulty];
@@ -34,7 +33,7 @@ class Player {
 
         // 武装挂载：wingman / subweapon 按挂点展开（同组同型号）
         this.loadout = { primary: 'none', wingman: [], subweapon: [] };
-        this.armor = ship.startArmor || 0; this.maxArmor = 150;
+        this.armor = ship.startArmor || 0;
 
         this.hp = this.getStat('maxHp');
         this.pt = 0; this.totalUpgradePoints = 0;
@@ -50,6 +49,8 @@ class Player {
     get maxSlots() { return this.baseSlots + (this.upgrades.slot || 0); }
     get usedSlots() { let s = 0; for (const id in this.equipment) { const e = this.equipment[id]; if (e.equipped) s += e.slotCost; } return s; }
     get magnetRadius() { return this.getStat('magnetRadius'); }
+    get maxArmor() { return 150 + Mods.armorCap(); }
+    get speedMul() { return (this.ship.speed || 1) * Mods.speedMul(); }
     get maxHp() { return this.getStat('maxHp'); }
     get damage() { return this.getStat('damage'); }
     get critRate() { return this.getStat('critRate'); }
@@ -59,32 +60,34 @@ class Player {
     getStat(statName) {
         const t = this.tech;
         let base = this.baseStats[statName] || 0, inc = 1.0;
-        if (statName === 'maxHp') base += (t.hp_max || 0) * 20;
-        if (statName === 'magnetRadius') base += (this.upgrades.magnet || 0) * 40 + (typeof Arsenal !== 'undefined' ? Arsenal.magnetBonus() : 0);
+        if (statName === 'maxHp') base += (t.hp_max || 0) * 20 + Mods.hpFlat();
+        if (statName === 'magnetRadius') base += (this.upgrades.magnet || 0) * 40 + (typeof Arsenal !== 'undefined' ? Arsenal.magnetBonus() : 0) + Mods.magnet();
         if (statName === 'damage') {
             base += [0, 2, 5, 9][t.atk_dmg || 0];
             if (this.eq('high_explosive')) inc += this.eq('high_explosive') * 0.20;
             if (this.eq('homing')) inc += -0.4 + (this.eq('homing') - 1) * 0.15;
             if (this.eq('spread')) inc += -0.2 + (this.eq('spread') - 1) * 0.05;
+            inc += Mods.dmgInc();
         }
         if (statName === 'fireRate') {
             const lv = this.eq('burst_core');
             if (lv) inc += [0.20, 0.60, 1.00][Math.min(2, lv - 1)];
             inc += (t.spd_rate || 0) * 0.10;
             if (this.skillActiveTimer > 0) inc += 0.25 + (t.spd_skill ? 0.5 : 0);
+            inc += Mods.rateInc();
         }
         inc = Math.max(0.1, inc);
         let v = (statName === 'fireRate') ? (base / inc) : (base * inc);
         if (statName === 'damage' && levelOverrides.stats && levelOverrides.stats.damage) v *= levelOverrides.stats.damage;
         if (statName === 'critRate') {
-            v += (this.upgrades.crit_rate || 0) * 0.05;
+            v += (this.upgrades.crit_rate || 0) * 0.05 + Mods.critRate();
             if (this.skillActiveTimer > 0) v += 0.8;
             v = Math.min(1, v);
         }
         if (statName === 'critDamage') {
-            v += (this.upgrades.crit_dmg || 0) * 0.25;
+            v += (this.upgrades.crit_dmg || 0) * 0.25 + Mods.critDmg();
             // 暴击率溢出部分转化为暴伤
-            const cr = this.baseStats.critRate + (this.upgrades.crit_rate || 0) * 0.05 + (this.skillActiveTimer > 0 ? 0.8 : 0);
+            const cr = this.baseStats.critRate + (this.upgrades.crit_rate || 0) * 0.05 + Mods.critRate() + (this.skillActiveTimer > 0 ? 0.8 : 0);
             if (cr > 1) v += cr - 1;
             if (t.atk_crit) v *= 2;
         }
@@ -129,7 +132,7 @@ class Player {
         let pCnt = 0, pRet = 1.0;
         if (this.eq('pierce')) { pCnt = this.eq('pierce') >= 3 ? 2 : 1; pRet = this.eq('pierce') >= 2 ? 0.8 : 0.5; }
         const skill = this.skillActiveTimer > 0;
-        const big = (1 + Math.min(0.4, (this.tech.atk_dmg || 0) * 0.12) + (skill ? 0.3 : 0)) * (this.ship.shellScale || 1);
+        const big = (1 + Math.min(0.4, (this.tech.atk_dmg || 0) * 0.12) + (skill ? 0.3 : 0)) * (this.ship.shellScale || 1) * Mods.bulletScale();
         const slots = this.shootSlots, gap = slots > 1 ? 10 : 0;
         const p2 = this.eq('proto2') > 0;
         const pulseLv = this.eq('pulse');
@@ -138,10 +141,12 @@ class Player {
         const spawnBullet = (vx, vy, xo) => {
             const b = new Bullet(this.x + xo, this.y - this.h / 2 + 4, p2 ? vx * 0.66 : vx, p2 ? -10 : vy, 3 * big, 10 * big, dmg * dmgMul, pCnt, pRet, cr, cd, skill ? 'gold' : (p2 ? 'orange' : 'cyan'));
             b.isHoming = homingLv > 0; b.homingTurn = homingTurn;
+            if (!this.demo && Mods.lethal()) { b.forceCrit = true; b.damage *= 1.5; }
             if (p2) { b.isP2 = true; b.dmgType = 'p2'; b.p2LimitY = this.y - this.h / 2 - height * 0.4; }
             bullets.push(b);
         };
         const volley = () => {
+            if (!this.demo) Mods.onVolley(this);
             if (this.eq('laser')) return;
             const sp = this.eq('spread');
             for (let s = 0; s < slots; s++) {
@@ -153,7 +158,7 @@ class Player {
                 } else spawnBullet(0, -15, xo);
             }
             this.muzzle = 3;
-            if (!this.demo) sfx('shoot');
+            if (!this.demo) sfx('shoot', { x: this.x });
         };
 
         // —— 激光 ——
@@ -177,6 +182,7 @@ class Player {
                             const isCrit = Math.random() < cr;
                             const fd = isCrit ? ld * cd : ld;
                             e.takeDamage(fd, true, isCrit, 'laser');
+                            Mods.onHit(e, fd, isCrit, 'laser');
                             if (particles.length < 300) particles.push(new Particle(e.x + (Math.random() - 0.5) * 10, e.y + e.h * e.scale / 2, '#00e5ff', (Math.random() - 0.5) * 6, Math.random() * 4, 10, 'spark'));
                             if (this.eq('aoe') > 0 && Math.random() < 0.12) triggerAOE(e.x, e.y, fd, 40);
                         }
@@ -262,12 +268,13 @@ class Player {
         }
         const maxHp = this.getStat('maxHp');
         let actual = isPercent ? Math.max(30, Math.floor(maxHp * amount)) : amount;
-        actual *= 1 - (this.tech.def_red || 0) * 0.05;
+        actual *= (1 - (this.tech.def_red || 0) * 0.05) * Mods.hurtMul();
         // 护甲优先承伤
         let absorbed = 0;
         if (this.armor > 0) { absorbed = Math.min(this.armor, actual); this.armor -= absorbed; actual -= absorbed; }
         this.hp -= actual;
-        this.invincible = 45; this.flashT = 6; this.lastHurt = frameCount;
+        this.invincible = 45 + Mods.iframes(); this.flashT = 6; this.lastHurt = frameCount;
+        Mods.onHurt(); if (absorbed > 0) Mods.onArmorHit(absorbed);
         stats.damageTaken += actual + absorbed; stats.hits++;
         stats.armorAbsorbed += absorbed; if (actual <= 0.5) stats.armorHits++;
 
@@ -281,7 +288,7 @@ class Player {
         comboCount = Math.floor(comboCount / 2);
         sfx(actual > 0.5 ? 'playerHit' : 'armor');
         if (absorbed > 0 && this.armor <= 0) { pushFloatingText(this.x, this.y - 40, 'ARMOR BREAK', '#ffd23f', false, false, '', 7); effects.push(new RingFX(this.x, this.y, 34, '#ffd23f', 14, 2)); }
-        if (this.hp <= 0) { this.hp = 0; startEnding('playerDead'); }
+        if (this.hp <= 0 && !Mods.lastStand()) { this.hp = 0; startEnding('playerDead'); }
     }
 
     addArmor(n) {
@@ -328,6 +335,7 @@ class Bullet {
         this.damage = dmg; this.pierceCount = pCount; this.pierceRetain = pRet;
         this.critRate = cRate; this.critDamage = cDmg; this.color = color;
         this.active = true; this.hitEnemies = new Set(); this.isHoming = false; this.homingTurn = 0.15;
+        this.forceCrit = false; this.noProc = false;
     }
     update() {
         if (this.isHoming && endingState === 'none') {
@@ -399,17 +407,21 @@ class EnemyBullet {
         }
         if (!player || player.demo || player.hp <= 0) return;
         const dx = Math.abs(this.x - player.x), dy = Math.abs(this.y - (player.y + player.hitOff));
-        if (dx < player.hitW / 2 + this.r && dy < player.hitH / 2 + this.r) {
+        const fm = keyState.focusActive ? Mods.focusHitMul() : 1;
+        if (dx < player.hitW * fm / 2 + this.r && dy < player.hitH * fm / 2 + this.r) {
             player.takeDamage(this.damage);
             this.active = false;
             createExplosion(this.x, this.y, '#ff2a55', 6, 'small');
             return;
         }
-        // 擦弹（VX-3 魅影被动）
-        const g = player.ship.graze;
-        if (g && !this.grazed && gameState === 'PLAYING' && dx < player.ship.grazeR && dy < player.ship.grazeR) {
+        // 擦弹（VX-3 魅影被动 / 擦弹流派）
+        const g = Mods.grazeGain();
+        if (g && !this.grazed && gameState === 'PLAYING') {
+            const gr = Mods.grazeR();
+            if (dx >= gr || dy >= gr) return;
             this.grazed = true;
             gainSkillEnergy(g, true);
+            Mods.onGraze(this);
             stats.grazes = (stats.grazes || 0) + 1;
             if (particles.length < 300) particles.push(new Particle(this.x, this.y, '#e4c2ff', (this.x - player.x) * 0.1, (this.y - player.y) * 0.1, 12, 'spark'));
             if (frameCount - player.grazeT > 6) { player.grazeT = frameCount; sfx('graze'); }
@@ -437,7 +449,7 @@ function endlessPressure() {
     return c && c.mode === 'endless' ? 1 + Math.max(0, gameTimeSeconds - 180) / 600 * 0.6 : 1;
 }
 // 伤害数字颜色（按伤害来源）
-const DMG_COLORS = { laser: '#00e5ff', aoe: '#ff9a3c', zap: '#a8f7ff', rail: '#7df9ff', nuke: '#fff3b0', missile: '#e4c2ff', rocket: '#ff9aaf', wingman: '#ffe08a', gt2: '#ffe08a', rfa: '#ffc58a', well: '#c9a2ff' };
+const DMG_COLORS = { burn: '#ff7a3c', blast: '#ffb36b', cluster: '#ffb36b', flak: '#ffc58a', blade: '#e4c2ff', orbital: '#ffffff', seeker: '#ffe08a', flame: '#ff9a3c', laser: '#00e5ff', aoe: '#ff9a3c', zap: '#a8f7ff', rail: '#7df9ff', nuke: '#fff3b0', missile: '#e4c2ff', rocket: '#ff9aaf', wingman: '#ffe08a', gt2: '#ffe08a', rfa: '#ffc58a', well: '#c9a2ff' };
 
 class BaseEnemy {
     constructor(x, y, sprite, hpRaw, weight, particleColor) {
@@ -526,8 +538,10 @@ class BaseEnemy {
             ctx.fillStyle = this.isElite ? '#ff2a55' : '#ffd23f'; ctx.fillRect(this.x - w / 2, this.y - h / 2 - 6, w * pct, 3);
         }
     }
-    takeDamage(amount, showText = true, isCrit = false, damageType = 'normal') {
+    takeDamage(amount, showText = true, isCrit = false, damageType = 'normal', raw = false) {
         if (this.hp <= 0 || !this.active) return;
+        if (!raw && !isAttract) amount = Mods.dmgIn(this, amount, isCrit, damageType);
+        this.lastCrit = isCrit;
         this.hp -= amount; this.flash = 3;
         if (!isAttract) stats.damageDealt += amount;
         if (particles.length < 300) {
@@ -538,7 +552,7 @@ class BaseEnemy {
             const color = isCrit ? '#ffd23f' : (DMG_COLORS[damageType] || '#ffffff');
             pushFloatingText(this.x + (Math.random() - 0.5) * 16, this.y - this.h / 2 * this.scale, amount, color, false, isCrit);
         }
-        if (!isAttract && damageType !== 'laser') sfx('hit');
+        if (!isAttract && damageType !== 'laser' && damageType !== 'burn') sfx('hit', { x: this.x });
         if (this.hp <= 0 && endingState === 'none') {
             if (this.isBoss) { this.hp = 0; this.onBossDefeated(); }
             else this.die(true, damageType);
@@ -934,17 +948,18 @@ class BossScrapDominator extends BaseEnemy {
     takeDamage(amount, showText = true, isCrit = false, damageType = 'normal') {
         if (this.hp <= 0) return;
         if (this.locked || this.immune > 0) { if (showText && config.dmgText && frameCount % 6 === 0 && !isAttract) pushFloatingText(this.x + (Math.random() - 0.5) * 40, this.y - 30, 'IMMUNE', '#7d86b8', false, false, '', 6); return; }
+        if (!isAttract) amount = Mods.dmgIn(this, amount, isCrit, damageType);
         if (this.state === 'CHARGE_DASH') amount *= 0.2;   // 冲锋时装甲闭合
         // 锁血：伤害不会越过下一道阶段线
         const gate = this.phase <= this.gates.length ? this.gates[this.phase - 1] * this.maxHp : 0;
         if (gate > 0 && this.hp - amount <= gate) {
             const real = this.hp - gate;
-            if (real > 0.05) super.takeDamage(real, showText, isCrit, damageType);
+            if (real > 0.05) super.takeDamage(real, showText, isCrit, damageType, true);
             this.hp = gate;
             this.lockPhase();
             return;
         }
-        super.takeDamage(amount, showText, isCrit, damageType);
+        super.takeDamage(amount, showText, isCrit, damageType, true);
     }
     update() {
         if (endingState === 'bossDead' || this.hp <= 0) return;
@@ -998,7 +1013,7 @@ class BossScrapDominator extends BaseEnemy {
             if (this.timer % 15 === 0) {
                 const n = (this.phase === 1 ? 12 : 16) + (currentDifficulty >= 2 ? 4 : 0) + (this.mk >= 2 ? 4 : 0), off = (this.timer / 15) * 0.22;
                 for (let i = 0; i < n; i++) { const a = TAU / n * i + off; enemyBullets.push(new EnemyBullet(this.x, this.y, Math.cos(a) * 2.6, Math.sin(a) * 2.6)); }
-                sfx('shoot');
+                sfx('enemyShot', { x: this.x });
             }
             if (this.timer <= 0) this.rest(90);
         } else if (this.state === 'ATTACK_AIMED') {
@@ -1196,8 +1211,9 @@ class Item {
             const sp = Math.min(16, 4 + (720 - this.life) * 0.4);
             this.x += dx / dist * sp; this.y += dy / dist * sp; this.life--;
             if (dist < 18) {
-                this.active = false; player.pt += this.value; stats.ptEarned += this.value;
-                EventBus.emit('PT_GAINED', { amount: this.value, big: true });
+                const v = this.value * Mods.ptMul();
+                this.active = false; player.pt += v; stats.ptEarned += v;
+                EventBus.emit('PT_GAINED', { amount: v, big: true });
                 sfx('combo');
             }
             return;
@@ -1214,13 +1230,15 @@ class Item {
         if (distSq < 26 * 26) {
             this.active = false;
             if (this.type === 'crystal') {
-                player.pt += this.value; stats.ptEarned += this.value; stats.crystals = (stats.crystals || 0) + 1;
-                EventBus.emit('PT_GAINED', { amount: this.value, big: true });
-                pushFloatingText(player.x, player.y - 30, '+' + this.value.toFixed(1), '#e4c2ff', false, false, '', 7);
+                const v = this.value * Mods.ptMul();
+                player.pt += v; stats.ptEarned += v; stats.crystals = (stats.crystals || 0) + 1;
+                EventBus.emit('PT_GAINED', { amount: v, big: true });
+                pushFloatingText(player.x, player.y - 30, '+' + v.toFixed(1), '#e4c2ff', false, false, '', 7);
                 if (!isAttract) sfx('pickupEnergy');
             } else if (this.type.startsWith('pt')) {
-                player.pt += this.value; stats.ptEarned += this.value;
-                EventBus.emit('PT_GAINED', { amount: this.value });
+                const v = this.value * Mods.ptMul();
+                player.pt += v; stats.ptEarned += v;
+                EventBus.emit('PT_GAINED', { amount: v });
                 if (!isAttract) sfx('pickup');
             } else if (this.type === 'hp') {
                 const amt = this.value.isElite ? player.maxHp * 0.6 : player.maxHp * 0.15 * (1 + (player.upgrades.heal_up || 0) * 0.5) * (player.ship.healMul || 1);
@@ -1228,7 +1246,7 @@ class Item {
                 if (!isAttract) sfx('pickupHP');
                 for (let i = 0; i < 12; i++) particles.push(new Particle(player.x, player.y, '#3dff8a', Math.cos(i / 12 * TAU) * 2.5, Math.sin(i / 12 * TAU) * 2.5, 18, 'spark'));
             } else if (this.type === 'energy') {
-                gainSkillEnergy(this.value);
+                gainSkillEnergy(this.value * Mods.energyPickup());
                 pushFloatingText(player.x, player.y - 30, '+ENG', '#00e5ff', false, false, '', 7);
                 if (!isAttract) sfx('pickupEnergy');
             }
@@ -1376,7 +1394,7 @@ function createExplosion(x, y, col, count, size = 'mid') {
 function triggerAOE(x, y, exDmg = null, exR = null) {
     const level = player.eq('aoe');
     if (level === 0 && exDmg === null) return;
-    const radius = exR !== null ? exR : (40 + level * 15);
+    const radius = (exR !== null ? exR : (40 + level * 15)) * Mods.blastR();
     const dmg = exDmg !== null ? exDmg : player.damage * (level * 0.2);
     effects.push(new RingFX(x, y, radius, '#ff9a3c', 14, 2));
     if (exDmg === null || Math.random() < 0.4) createExplosion(x, y, '#ff9a3c', 5, 'small');
@@ -1387,14 +1405,14 @@ function triggerAOE(x, y, exDmg = null, exR = null) {
             e.takeDamage(isCrit ? dmg * player.critDamage : dmg, Math.random() < 0.35, isCrit, 'aoe');
         }
     }
-    if (level >= 3 && exDmg === null) {
+    if ((level >= 3 || Mods.t('BLAST') >= 2) && exDmg === null) {
         for (const b of enemyBullets) if (b.active && (b.x - x) ** 2 + (b.y - y) ** 2 < (radius + 8) ** 2) { b.active = false; particles.push(new Particle(b.x, b.y, '#ffffff', 0, 0, 6)); }
     }
 }
 
 // 原型二式：短程爆破弹
 function triggerP2Explosion(x, y, dmg) {
-    const r = 24, d = dmg * (currentDifficulty === 3 ? 0.6 : 0.75);
+    const r = 24 * Mods.blastR(), d = dmg * (currentDifficulty === 3 ? 0.6 : 0.75);
     effects.push(new RingFX(x, y, r, '#ff9a3c', 10, 2));
     effects.push(new FlashFX(x, y, 16, sprites.glowGold, 7));
     if (particles.length < 300) for (let i = 0; i < 4; i++) particles.push(new Particle(x, y, Math.random() < 0.5 ? '#ff9a3c' : '#fff3b0', (Math.random() - 0.5) * 4, (Math.random() - 0.5) * 4, 12, 'spark'));

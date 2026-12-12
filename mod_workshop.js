@@ -12,7 +12,7 @@ window.WORKSHOP = {
         // 机体：speed = 移动速度倍率；fireRate = 主炮间隔（帧）；dmgMul = 主炮单发伤害倍率；shootSlots = 主炮路数
         // wingmanGroups / subweaponGroups：每组的挂点数，同组同型号、同目标
         ships: {
-            rt1:  { hp: 100, speed: 1.0,  hitW: 10, hitH: 12, fireRate: 20, shootSlots: 1, wingmanGroups: [1, 1, 1], subweaponGroups: [2, 2], initSlots: 5, healMul: 1.3,
+            rt1:  { hp: 100, speed: 1.0,  hitW: 10, hitH: 12, fireRate: 20, shootSlots: 1, wingmanGroups: [1, 1, 1], subweaponGroups: [2, 2], initSlots: 5, healMul: 1.3, draftN: 4,
                     defaults: { wingman: ['as1', 'ds1', 'as1'], subweapon: ['rfa', 'avenger'], primary: 'none' } },
             rtg2: { hp: 120, speed: 0.95, hitW: 11, hitH: 13, fireRate: 24, shootSlots: 2, wingmanGroups: [2], subweaponGroups: [1], initSlots: 4,
                     defaults: { wingman: ['as1'], subweapon: ['rfa'], primary: 'none' } },
