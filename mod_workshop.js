@@ -7,44 +7,91 @@ window.WORKSHOP = {
     data: {
         physics: { hp_bounce_force: 0.6, hp_damping: 0.65, skill_vibrate_force: 18, dmg_text_player_speed_x: 3, dmg_text_player_speed_y: -4, dmg_text_player_gravity: 0.25, player_follow: 0.32, key_speed: 5.2, focus_speed: 2.4 },
         scaling: { hpDiv: 100, hpPow: 1.2, hpMul: 0.4 },
-        economy: { pt_per_weight: 0.16, inflation_growth: 6.0, refresh_inflation: 4.0, cooling_rate: 0.35, refresh_cost: 1.0, combo_reward_every: 40, combo_reward_base: 1.0, combo_reward_step: 0.5, kill_energy: 1 },
+        economy: { pt_per_weight: 0.16, inflation_growth: 5.0, refresh_inflation: 5.0, cooling_rate: 0.4, refresh_cost: 1.0, combo_reward_every: 40, combo_reward_base: 1.0, combo_reward_step: 0.5, kill_energy: 1, crystal_pt: 1.5 },
+
+        // 机体：speed = 移动速度倍率；fireRate = 主炮间隔（帧）；dmgMul = 主炮单发伤害倍率；shootSlots = 主炮路数
+        // wingmanGroups / subweaponGroups：每组的挂点数，同组同型号、同目标
+        ships: {
+            rt1:  { hp: 100, speed: 1.0,  hitW: 10, hitH: 12, fireRate: 20, shootSlots: 1, wingmanGroups: [1, 1, 1], subweaponGroups: [2, 2], initSlots: 5, healMul: 1.3,
+                    defaults: { wingman: ['as1', 'ds1', 'as1'], subweapon: ['rfa', 'avenger'], primary: 'none' } },
+            rtg2: { hp: 120, speed: 0.95, hitW: 11, hitH: 13, fireRate: 24, shootSlots: 2, wingmanGroups: [2], subweaponGroups: [1], initSlots: 4,
+                    defaults: { wingman: ['as1'], subweapon: ['rfa'], primary: 'none' } },
+            vx3:  { hp: 80,  speed: 1.25, hitW: 7,  hitH: 9,  fireRate: 18, shootSlots: 1, wingmanGroups: [1, 1], subweaponGroups: [1, 1], initSlots: 4, graze: 0.9, grazeR: 26,
+                    defaults: { wingman: ['as1', 'gt2'], subweapon: ['ts7', 'rg2'], primary: 'none' } },
+            hb4:  { hp: 150, speed: 0.85, hitW: 12, hitH: 13, fireRate: 23, dmgMul: 1.4, shellScale: 1.25, shootSlots: 1, wingmanGroups: [2, 2], subweaponGroups: [1], initSlots: 3, startArmor: 50, restArmor: 25,
+                    defaults: { wingman: ['ds1', 'as1'], subweapon: ['asr'], primary: 'none' } }
+        },
+
+        // 僚机 / 副武器数值。cost = 每次发射消耗 PT；cd = 冷却帧；stagger = 同组多挂点的发射间隔
+        // wingLv：「僚机强化」每级效果 / 冷却；armsLv：「军械强化」每级伤害 / 冷却
+        // subShare / wingShare：主炮伤害加成（基础攻击科技 + 高能弹头）传导给副武器 / 僚机的比例
+        arsenal: {
+            wingLv: { effect: 0.25, cd: 0.12 },
+            armsLv: { dmg: 0.25, cd: 0.10 },
+            subShare: 0.5, wingShare: 0.5,
+            as1:  { swoopCD: [150, 138, 126, 114], dmg: [80, 100, 125, 155], splash: [20, 28, 39, 54], splashR: 60, arc: [60, 52, 44, 36], respawn: 0.3, orbitR: 35 },
+            ds1:  { interval: 78, speed: 19.2, bulletDmg: 20, splashR: 20, enemyDmg: 20 },
+            gt2:  { dmgMul: 0.35, rateMul: 1.25, cone: 0.45 },
+            mr5:  { safeDelay: 150, interval: 120, heal: 1, magnet: 40 },
+            pnam: { cost: 6, cd: 1140, stagger: 48, hp: 75, nukeDmg: 500, nukeR: 55, outerDmg: 85, outerR: 110, bulletDmg: 80, smallDmg: 45, smallR: 40 },
+            sh3:  { cost: 2, cd: 960, stagger: 30, life: 360, hp: 80 },
+            rfa:  { interval: 14, dmg: 2, speed: 24 },
+            ts7:  { interval: 48, dmg: 6, range: 250, jumps: 2, jumpR: 110, falloff: 0.7 },
+            avenger: { cost: 1, cd: 240, stagger: 12, dmg: 50, splash: 24, splashR: 50 },
+            asr:  { cost: 1, cd: 540, stagger: 24, dmg: 24, aoe: 10, aoeR: 36, fan: [-12, -4, 4, 12] },
+            rg2:  { cost: 1, cd: 480, stagger: 14, charge: 24, dmg: 80, halfW: 11 },
+            gw9:  { cost: 2, cd: 900, stagger: 30, life: 180, pullR: 110, coreR: 40, tick: 6, tickDmg: 3, implode: 50, eatR: 60 }
+        },
+
         enemies: {
-            "Locator":       { hp: 12,  weight: 1,  unlockTime: 0,   role: 'fodder',  leak: 3 },
-            "WandererLow":   { hp: 18,  weight: 3,  unlockTime: 5,   role: 'fodder',  leak: 3 },
-            "Kamikaze":      { hp: 18,  weight: 4,  unlockTime: 20,  role: 'special', leak: 2 },
-            "LocatorSwarm":  { hp: 18,  weight: 6,  unlockTime: 20,  role: 'swarm',   leak: 3 },
-            "WandererHigh":  { hp: 24,  weight: 8,  unlockTime: 15,  role: 'elite',   leak: 4 },
-            "Turret":        { hp: 48,  weight: 10, unlockTime: 45,  role: 'elite',   leak: 4 },
-            "ArcFlyer":      { hp: 60,  weight: 12, unlockTime: 30,  role: 'special', leak: 0 },
-            "WandererSwarm": { hp: 30,  weight: 15, unlockTime: 25,  role: 'swarm',   leak: 4 },
-            "KamikazeSwarm": { hp: 12,  weight: 16, unlockTime: 40,  role: 'swarm',   leak: 2 },
-            "ArcFlyerSwarm": { hp: 120, weight: 20, unlockTime: 50,  role: 'swarm',   leak: 0 },
-            "TurretSwarm":   { hp: 72,  weight: 22, unlockTime: 70,  role: 'swarm',   leak: 5 },
-            "KamikazeSpec":  { hp: 160, weight: 25, unlockTime: 60,  role: 'elite',   leak: 6 },
-            "Tank":          { hp: 120, weight: 30, unlockTime: 85,  role: 'tank',    leak: 8 },
-            "TankSwarm":     { hp: 180, weight: 40, unlockTime: 100, role: 'tank',    leak: 10 },
+            "Locator":        { hp: 18,  weight: 1,  unlockTime: 0,   role: 'fodder',  leak: 3 },
+            "WandererLow":    { hp: 30,  weight: 3,  unlockTime: 5,   role: 'fodder',  leak: 3 },
+            "Kamikaze":       { hp: 24,  weight: 4,  unlockTime: 20,  role: 'special', leak: 2 },
+            "LocatorSwarm":   { hp: 36,  weight: 6,  unlockTime: 20,  role: 'swarm',   leak: 3 },
+            "WandererHigh":   { hp: 30,  weight: 15, unlockTime: 15,  role: 'elite',   leak: 4 },
+            "Turret":         { hp: 60,  weight: 10, unlockTime: 45,  role: 'elite',   leak: 4 },
+            "ArcFlyer":       { hp: 30,  weight: 12, unlockTime: 30,  role: 'special', leak: 0 },
+            "WandererSwarm":  { hp: 50,  weight: 15, unlockTime: 25,  role: 'swarm',   leak: 4 },
+            "KamikazeSwarm":  { hp: 60,  weight: 16, unlockTime: 40,  role: 'swarm',   leak: 2 },
+            "ArcFlyerSwarm":  { hp: 50,  weight: 20, unlockTime: 50,  role: 'swarm',   leak: 0 },
+            "TurretSwarm":    { hp: 100, weight: 22, unlockTime: 70,  role: 'swarm',   leak: 5 },
+            "KamikazeSpec":   { hp: 180, weight: 30, unlockTime: 60,  role: 'elite',   leak: 6 },
+            "Tank":           { hp: 240, weight: 30, unlockTime: 85,  role: 'tank',    leak: 8 },
+            "TankSwarm":      { hp: 500, weight: 40, unlockTime: 100, role: 'tank',    leak: 10 },
+            "CrystalLocator": { hp: 120, weight: 5,  unlockTime: 30,  role: 'elite',   leak: 0 },
+            "MutantTurret":   { hp: 300, weight: 18, unlockTime: 75,  role: 'elite',   leak: 6 },
             "Formation_V_Strike":    { weight: 12, unlockTime: 20, role: 'formation' },
             "Formation_Turret_Wall": { weight: 25, unlockTime: 50, role: 'formation' },
             "Formation_Ambush":      { weight: 28, unlockTime: 65, role: 'formation' }
         },
+
+        // prices = 第 1 / 2 / 3… 级价格；unlockTime（秒）/ unlockPT（累计花费）控制黑市出现时机
         items: {
-            "high_explosive": { initialCost: 3.0, cost: 1.6, costStep: 1.0, max: 4 },
-            "burst_core":     { initialCost: 3.0, cost: 2.6, costStep: 1.4, max: 3 },
-            "spread":         { initialCost: 4.0, cost: 3.0, costStep: 0.8, max: 4 },
-            "hp_max":         { initialCost: 2.0, cost: 1.6, costStep: 0.6, max: 3 },
-            "pierce":         { initialCost: 2.5, cost: 1.4, costStep: 0.8, max: 3 },
-            "homing":         { initialCost: 2.8, cost: 1.8, costStep: 0.6, max: 3 },
-            "pulse":          { initialCost: 2.4, cost: 1.6, costStep: 0.6, max: 3 },
-            "laser":          { initialCost: 6.0, cost: 3.0, costStep: 1.2, max: 4 },
-            "debt_protocol":  { initialCost: 0, cost: 0, costStep: 0, max: 1 },
-            "crit_rate":   { cost: 1.2, max: 10 }, "crit_dmg": { cost: 1.5, max: 10 },
-            "aoe":         { cost: 3.2, max: 3 },  "wingman":  { cost: 3.6, max: 4 },
-            "rapid_charge":{ cost: 1.4, max: 3 },  "phase_dodge": { cost: 2.4, max: 3 },
-            "afterburn":   { cost: 2.8, max: 2 },  "magnet":   { cost: 0.8, max: 5 },
-            "heal":        { cost: 0.8, max: 999 },"heal_up":  { cost: 1.0, max: 6 },
-            "healer_rate": { cost: 1.4, max: 5 },  "shield_gen": { cost: 1.6, max: 4 },
-            "slot":        { cost: 2.4, max: 4 },  "skill_duration": { cost: 1.8, max: 3 },
-            "skill_cd":    { cost: 2.0, max: 3 },  "shock_amp": { cost: 1.2, max: 3 }
+            "high_explosive": { prices: [3, 5, 10, 15, 19], max: 5 },
+            "burst_core":     { prices: [2, 5, 7], max: 3 },
+            "spread":         { prices: [3, 6, 9, 16], max: 4 },
+            "pierce":         { prices: [2.5, 3.7, 4.5], max: 3, unlockTime: 40, unlockPT: 4 },
+            "homing":         { prices: [3, 4, 5], max: 3, unlockTime: 40, unlockPT: 5 },
+            "pulse":          { prices: [2.5, 4, 4.5], max: 3, unlockTime: 40, unlockPT: 4 },
+            "laser":          { prices: [5, 7.5, 8.5, 9.5], max: 4, unlockTime: 100, unlockPT: 15 },
+            "afterburn":      { prices: [5, 9, 18], max: 3, unlockTime: 50, unlockPT: 5 },
+            "aoe":            { prices: [3, 4.5, 5], max: 3, unlockTime: 60, unlockPT: 8 },
+            "proto2":         { prices: [4], max: 1 },
+            "crit_rate":      { prices: [2, 4, 6, 8, 10], max: 5, unlockPT: 1 },
+            "crit_dmg":       { prices: [2, 5, 7, 9, 12], max: 5, unlockPT: 2 },
+            "rapid_charge":   { prices: [2, 3, 5, 7, 12], max: 5, unlockPT: 1 },
+            "phase_dodge":    { prices: [2, 4, 6, 15], max: 4, unlockTime: 30, unlockPT: 3 },
+            "wingman":        { prices: [9, 16, 24], max: 3, unlockTime: 60, unlockPT: 8 },
+            "arms_up":        { prices: [6, 12, 18], max: 3, unlockTime: 45, unlockPT: 6 },
+            "magnet":         { prices: [1], max: 5 },
+            "heal_up":        { prices: [2, 4, 6, 9, 12], max: 5 },
+            "shield_gen":     { prices: [1.8], max: 4, unlockPT: 1.5 },
+            "slot":           { prices: [1.8, 2.4, 3, 3.6, 4.2], max: 5, unlockPT: 2 },
+            "temp_armor":     { prices: [4], max: 999 },
+            "skill_duration": { prices: [3], max: 3 },
+            "skill_cd":       { prices: [2, 4, 6, 9, 12], max: 5, unlockPT: 2 },
+            "heal":           { prices: [0.8], max: 999 },
+            "shock_amp":      { prices: [1.2], max: 3 }
         }
     },
 
@@ -56,184 +103,345 @@ window.WORKSHOP = {
 
     // 【独立的波次名称注册表】编号由时间轴位置自动生成
     waveNames: {
-        "p0_rest":        { name: "休整缓冲期",   en: "STANDBY",        color: "#3dff8a" },
-        "p1_intro":       { name: "前奏试探",     en: "FIRST CONTACT",  color: "#00e5ff" },
-        "p2_cover":       { name: "炮台掩护",     en: "TURRET COVER",   color: "#00e5ff" },
-        "p3_gather":      { name: "压迫铁桶阵",   en: "THE CRUSH",      color: "#00e5ff" },
-        "p4_swarm_cover": { name: "弹幕走廊",     en: "BULLET CORRIDOR",color: "#ff9a3c" },
-        "p5_supply":      { name: "补给方阵",     en: "SUPPLY GRID",    color: "#3dff8a" },
-        "p6_press":       { name: "绝境暴兵",     en: "LAST STAND",     color: "#ff9a3c" },
-        "p7_synergy":     { name: "协同结阵",     en: "HEX ESCORT",     color: "#ff9a3c" },
-        "p8_boss":        { name: "废铁主宰者",   en: "SCRAP DOMINATOR",color: "#ff2a55" },
-        "p9_flanker":     { name: "双翼夹击",     en: "PINCER",         color: "#ff9a3c" },
-        "p10_aerial":     { name: "空中打击",     en: "AIR RAID",       color: "#b45cff" }
+        "p0_rest":            { name: "休整缓冲期",   en: "STANDBY",          color: "#3dff8a" },
+        "p0_starfall":        { name: "开幕 · 星空坠落", en: "STARFALL",      color: "#c3b4ff" },
+        "p1_intro":           { name: "前奏试探",     en: "FIRST CONTACT",    color: "#00e5ff" },
+        "p2_cover":           { name: "炮台掩护",     en: "TURRET COVER",     color: "#00e5ff" },
+        "p3_gather":          { name: "压迫铁桶阵",   en: "THE CRUSH",        color: "#00e5ff" },
+        "p4_swarm_cover":     { name: "弹幕走廊",     en: "BULLET CORRIDOR",  color: "#ff9a3c" },
+        "p5_supply":          { name: "补给方阵",     en: "SUPPLY GRID",      color: "#3dff8a" },
+        "p6_press":           { name: "绝境暴兵",     en: "LAST STAND",       color: "#ff9a3c" },
+        "p7_synergy":         { name: "协同结阵",     en: "HEX ESCORT",       color: "#ff9a3c" },
+        "p8_boss":            { name: "废铁主宰者",   en: "SCRAP DOMINATOR",  color: "#ff2a55" },
+        "p9_flanker":         { name: "双翼夹击",     en: "PINCER",           color: "#ff9a3c" },
+        "p10_aerial":         { name: "空中打击",     en: "AIR RAID",         color: "#b45cff" },
+        "p11_corridor":       { name: "移动走廊",     en: "MOVING CORRIDOR",  color: "#00e5ff" },
+        "p12_crossfire":      { name: "交叉弹幕",     en: "CROSSFIRE",        color: "#ff9a3c" },
+        "p13_blitz":          { name: "闪电压制",     en: "BLITZ",            color: "#ff2a55" },
+        "s2_starfall":        { name: "开幕 · 深空坠落", en: "DEEP STARFALL", color: "#c3b4ff" },
+        "s2_supply":          { name: "补给方阵",     en: "SUPPLY GRID",      color: "#3dff8a" },
+        "s2_cover_fire":      { name: "掩护射击",     en: "COVER FIRE",       color: "#ff9a3c" },
+        "s2_iron_barrel":     { name: "铁桶阵",       en: "IRON BARREL",      color: "#00e5ff" },
+        "s2_flanker":         { name: "双翼夹击",     en: "PINCER",           color: "#ff9a3c" },
+        "p_fragment_rain":    { name: "碎片雨",       en: "FRAGMENT RAIN",    color: "#9fb3c8" },
+        "p_rainbow_cross":    { name: "虹桥交叉",     en: "RAINBOW CROSS",    color: "#34b8ff" },
+        "p_phantom_assassin": { name: "幻影刺客",     en: "PHANTOM ASSASSIN", color: "#e040fb" },
+        "p_meat_grinder":     { name: "绞肉机",       en: "MEAT GRINDER",     color: "#ff2a55" }
     },
 
     // 【核心黑科技】波次导演：sec = 本波已进行秒数, frame = 全局帧, diff = 难度, w = 场地宽
     patterns: {
         p0_rest: function () { /* 喝茶中 */ },
+
+        // 开场发育波：低血高速流星，稀疏 → 中等 → 密集，大量补给掉落
+        p0_starfall: function (sec, frame, diff, w) {
+            const density = sec < 6 ? 0.022 : (sec < 12 ? 0.045 : 0.06);
+            if (Math.random() < density) {
+                const r = Math.random();
+                spawn('Locator', rnd(30, w - 30), { speedOverride: 3.0 + diff * 0.35 + Math.random() * 1.2, hpMod: 0.5, forceHeal: r < 0.18, forceBattery: r >= 0.18 && r < 0.38 });
+            }
+            if (diff >= 3 && Math.random() < 0.005) spawn('LocatorSwarm', rnd(30, w - 30), { speedOverride: 2.5 + Math.random() * 0.8, hpMod: 0.5 });
+            // 流星簇：每 90 帧一组，紧密散布
+            if (frame % 90 === 0) {
+                const cx = rnd(60, w - 60), cnt = sec < 6 ? 2 : (diff >= 2 ? 4 : 3);
+                const spd = sec < 12 ? (1.8 + diff * 0.25) : (2.8 + diff * 0.4);
+                const mono = frame % 900 === 0 ? (Math.random() < 0.5 ? 'heal' : 'battery') : null;
+                for (let i = 0; i < cnt; i++) {
+                    const r2 = Math.random(), opt = { speedOverride: spd, hpMod: mono ? 0.6 : 0.5, y: -50 + (Math.random() - 0.5) * 20 };
+                    if (mono === 'heal') opt.forceHeal = true; else if (mono === 'battery') opt.forceBattery = true;
+                    else { opt.forceHeal = r2 < 0.15; opt.forceBattery = r2 >= 0.15 && r2 < 0.3; }
+                    spawn('Locator', cx + (Math.random() - 0.5) * 20, opt);
+                }
+            }
+            // 水晶敌机：第 8 秒后低概率出现，击毁掉落苍白水晶（高额 PT）
+            if (sec > 8 && frame % 180 === 0 && Math.random() < 0.22) spawn('CrystalLocator', rnd(30, w - 30), { speedOverride: 1.0 + Math.random() * 0.8 });
+        },
         p1_intro: function (sec, frame, diff, w) {
-            let interval = Math.max(30, 100 - sec * 4);
-            if (frame % interval === 0) spawn('Locator', rnd(30, w - 30), { speedOverride: 1.2 });
-            if (sec >= 9 && frame % 110 === 0) spawn('WandererLow', rnd(40, w - 40), { speedOverride: 1.0 });
-            if (sec === 14 && frame % 60 === 0) spawn('Formation_V_Strike', w / 2, {});
+            const interval = Math.max(30, 120 - sec * 4);
+            if (frame % interval === 0) spawn((diff >= 3 && Math.random() > 0.7) ? 'LocatorSwarm' : 'Locator', rnd(30, w - 30), { speedOverride: 1.0 + diff * 0.15 });
+            if (sec >= 10 && frame % 90 === 0) spawn(diff >= 2 ? 'WandererHigh' : 'WandererLow', rnd(40, w - 40), { speedOverride: 1.0 + diff * 0.2, side: null });
+            if (diff >= 3 && sec >= 14 && frame % 120 === 0) spawn('KamikazeSwarm', rnd(40, w - 40), { speedOverride: 1.8 });
         },
         p2_cover: function (sec, frame, diff, w) {
-            let tType = diff >= 2 ? 'TurretSwarm' : 'Turret';
-            if (sec === 1 && frame % 60 === 0) { spawn(tType, w * 0.2); spawn(tType, w * 0.8); if (diff === 3) spawn(tType, w * 0.5); }
-            if (sec === 16 && frame % 60 === 0) { spawn('Turret', w * 0.35); spawn('Turret', w * 0.65, { forceHeal: true }); }
+            const tType = diff >= 2 ? 'TurretSwarm' : 'Turret';
+            if (sec === 1 && frame % 60 === 0) {
+                spawn(tType, w * 0.07); spawn(tType, w * 0.93);
+                if (diff >= 1) { spawn(tType, w * 0.22); spawn(tType, w * 0.78, { forceHeal: true }); }
+                if (diff >= 3) spawn(tType, w * 0.5);
+            }
+            if (sec >= 8 && sec < 20 && frame % 250 === 0) spawn(tType, Math.random() < 0.5 ? rnd(20, w * 0.15) : rnd(w * 0.85, w - 20));
             if (frame % 80 === 0) spawn(diff >= 2 ? 'LocatorSwarm' : 'Locator', rnd(30, w - 30), { speedOverride: 1.5 });
-            if (sec >= 12 && frame % 200 === 0) spawn('ArcFlyer', rnd(60, w - 60), { speedOverride: 1.1 });
+            if (sec >= 15 && frame % 200 === 0) spawn('ArcFlyer', w / 2, { speedOverride: 1.1 });
         },
         p3_gather: function (sec, frame, diff, w) {
-            let colW = w / 7; let c = [0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5].map(k => colW * k);
-            let eType = diff >= 2 ? 'LocatorSwarm' : 'Locator';
-            if (sec < 24 && frame % 44 === 0) { spawn(eType, c[0], { speedOverride: 1.5 }); spawn(eType, c[6], { speedOverride: 1.5 }); }
-            if (sec >= 5 && sec < 24 && frame % 44 === 0) { spawn(eType, c[1], { speedOverride: 1.5 }); spawn(eType, c[5], { speedOverride: 1.5 }); }
-            if (sec >= 10 && sec < 24 && frame % 52 === 0) { spawn('Locator', c[2], { speedOverride: 1.5 }); spawn('Locator', c[4], { speedOverride: 1.5 }); }
+            const colW = w / 7, c = [0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5].map(k => colW * k);
+            const eType = diff >= 2 ? 'LocatorSwarm' : 'Locator';
+            if (sec < 24 && frame % 42 === 0) { spawn(eType, c[0], { speedOverride: 1.5 }); spawn(eType, c[6], { speedOverride: 1.5 }); }
+            if (sec >= 5 && sec < 24 && frame % 42 === 0) { spawn(eType, c[1], { speedOverride: 1.5 }); spawn(eType, c[5], { speedOverride: 1.5 }); }
+            if (sec >= 10 && sec < 24 && frame % 50 === 0) { spawn('Locator', c[2], { speedOverride: 1.5 }); spawn('Locator', c[4], { speedOverride: 1.5 }); }
             if (sec >= 14 && sec <= 20 && frame % 90 === 0) spawn(diff >= 2 ? 'TurretSwarm' : 'Turret', c[3], { speedOverride: 1.0, isDumbFire: true });
         },
         p4_swarm_cover: function (sec, frame, diff, w) {
             if (sec === 1 && frame % 60 === 0) {
-                let tType = diff >= 2 ? 'TurretSwarm' : 'Turret';
-                spawn(tType, 40, { isDumbFire: true, fireInterval: 34 });
-                spawn(tType, w - 40, { isDumbFire: true, fireInterval: 34 });
+                const tType = diff >= 2 ? 'TurretSwarm' : 'Turret';
+                spawn(tType, 40, { isDumbFire: true, fireInterval: 30, hpMod: 0.55 });
+                spawn(tType, w - 40, { isDumbFire: true, fireInterval: 30, hpMod: 0.55 });
+                if (diff >= 3) spawn(tType, w / 2, { isDumbFire: true, fireInterval: 24, hpMod: 0.55 });
             }
-            // 坦克纵队：交替左右中三路，留出穿插缝隙
-            if (sec >= 3 && sec < 26 && frame % 200 === 0) {
-                let lane = Math.floor(frame / 200) % 3;
-                let xs = [[w * 0.3, w * 0.7], [w * 0.5], [w * 0.22, w * 0.5, w * 0.78]][lane];
+            // 坦克纵队：左右中三路交替，留出穿插缝隙
+            if (sec >= 3 && sec < 25 && frame % 200 === 0) {
+                const lane = Math.floor(frame / 200) % 3;
+                const xs = [[w * 0.3, w * 0.7], [w * 0.5], [w * 0.22, w * 0.5, w * 0.78]][lane];
                 xs.forEach(x => spawn(diff >= 3 ? 'TankSwarm' : 'Tank', x, { speedOverride: 0.7 }));
             }
-            if (sec >= 6 && frame % 70 === 0) spawn('Locator', rnd(30, w - 30), { speedOverride: 1.6 });
+            if (sec >= 5 && frame % 70 === 0) spawn('Locator', rnd(30, w - 30), { speedOverride: 1.6 });
+            if (diff >= 2 && sec >= 5 && frame % 120 === 0) spawn(diff >= 3 ? 'KamikazeSwarm' : 'Kamikaze', rnd(40, w - 40), { speedOverride: 2.0 });
         },
         p5_supply: function (sec, frame, diff, w) {
             if (sec === 1 && frame % 60 === 0) {
-                let sW = w / 6;
-                for (let r = 0; r < 4; r++) for (let c = 1; c <= 5; c++) {
-                    let rand = Math.random(); let opt = { speedOverride: 1.2, y: -40 - r * 40 };
-                    if (rand < 0.25) opt.forceHeal = true; else if (rand < 0.6) opt.forceBattery = true;
+                const cols = 8, rows = 7, sW = w / (cols + 1);
+                for (let r = 0; r < rows; r++) for (let c = 1; c <= cols; c++) {
+                    if (r >= 2 && r <= 5 && Math.random() < 0.12) { spawn('CrystalLocator', sW * c, { speedOverride: 0.6, y: -40 - r * 32 }); continue; }
+                    const rand = Math.random(), opt = { speedOverride: 0.6, hpMod: 0.45, y: -40 - r * 32 };
+                    if (rand < 0.3) opt.forceHeal = true; else if (rand < 0.7) opt.forceBattery = true;
                     spawn('Locator', sW * c, opt);
                 }
             }
         },
         p6_press: function (sec, frame, diff, w) {
-            let interval = diff >= 3 ? 20 : (diff >= 2 ? 30 : (diff >= 1 ? 40 : 52));
-            let eType = diff >= 2 ? 'LocatorSwarm' : 'Locator';
-            let spd = diff >= 3 ? 2.0 : (diff >= 2 ? 1.7 : 1.4);
+            const interval = diff >= 3 ? 20 : (diff >= 2 ? 32 : (diff >= 1 ? 42 : 55));
+            const eType = diff >= 2 ? 'LocatorSwarm' : 'Locator', spd = diff >= 3 ? 2.0 : (diff >= 2 ? 1.6 : 1.35);
             if (frame % interval === 0) spawn(Math.random() > 0.5 ? eType : 'Locator', rnd(20, w - 20), { speedOverride: spd });
             if (sec >= 8 && frame % 150 === 0) spawn('Kamikaze', rnd(40, w - 40));
             if (sec === 12 && frame % 60 === 0) spawn('Formation_Ambush', w / 2);
         },
         p7_synergy: function (sec, frame, diff, w) {
-            if (sec % 7 === 0 && frame % 60 === 0 && sec < 21) {
-                let cx = rnd(70, w - 70);
-                spawn('Locator', cx, { speedOverride: 1.1 });
-                let elite = enemies[enemies.length - 1]; if (elite) elite.makeElite();
-                for (let i = 0; i < 6; i++) {
-                    let angle = (Math.PI * 2 / 6) * i;
-                    spawn('Locator', cx + Math.cos(angle) * 50, { speedOverride: 1.1, y: -40 + Math.sin(angle) * 50 });
-                }
+            const gi = diff >= 2 ? 6 : 8;
+            if (sec % gi === 0 && frame % 60 === 0 && sec < 20) {
+                const cx = rnd(70, w - 70), eType = diff >= 2 ? 'LocatorSwarm' : 'Locator';
+                const elite = spawn(eType, cx, { speedOverride: 1.2 }); if (elite) elite.makeElite();
+                const n = diff >= 3 ? 8 : 6;
+                for (let i = 0; i < n; i++) { const a = TAU / n * i; spawn(eType, cx + Math.cos(a) * 52, { speedOverride: 1.2, y: -40 + Math.sin(a) * 52 }); }
+                if (diff >= 3) spawn('KamikazeSwarm', cx + rnd(-40, 40), { speedOverride: 2.0, y: -80 });
             }
-            if (frame % 120 === 0) spawn('WandererLow', rnd(40, w - 40));
         },
         p8_boss: function (sec, frame, diff, w) {
             if (sec === 1 && frame % 60 === 0 && !isBossSpawned) {
                 isBossSpawned = true;
                 enemies = enemies.filter(e => e.isSpecial || e.isBoss);
-                enemies.push(new BossScrapDominator(w / 2, -60));
+                const mk = (getCassette() && getCassette().bossMk) || 1;
+                enemies.push(new BossScrapDominator(w / 2, -60, 1, mk));
                 if (typeof EventBus !== 'undefined') EventBus.emit('UI_UPDATE_REQUESTED', {});
             }
         },
         // 双翼夹击：Kamikaze 从左右两侧同时突袭，配合 Wanderer 推进
         p9_flanker: function (sec, frame, diff, w) {
-            if (frame % 100 === 0) {
-                spawn('Kamikaze', w * 0.1, { speedOverride: 1.8 });
-                spawn('Kamikaze', w * 0.9, { speedOverride: 1.8 });
+            if (frame % 95 === 0) { spawn('Kamikaze', w * 0.08, { speedOverride: 1.8 }); spawn('Kamikaze', w * 0.92, { speedOverride: 1.8 }); }
+            if (sec >= 5 && frame % 115 === 0) {
+                const wType = diff >= 2 ? 'WandererSwarm' : 'WandererHigh';
+                spawn(wType, w * 0.15, { speedOverride: 1.2 }); spawn(wType, w * 0.85, { speedOverride: 1.2 });
             }
-            if (sec >= 5 && frame % 120 === 0) {
-                let wType = diff >= 2 ? 'WandererSwarm' : 'WandererHigh';
-                spawn(wType, w * 0.15, { speedOverride: 1.2 });
-                spawn(wType, w * 0.85, { speedOverride: 1.2 });
-            }
-            if (sec >= 12 && frame % 160 === 0) spawn(diff >= 3 ? 'KamikazeSwarm' : 'Kamikaze', w * 0.5, { speedOverride: 2.0 });
+            if (sec >= 12 && frame % 150 === 0) spawn(diff >= 3 ? 'KamikazeSwarm' : 'Kamikaze', w * 0.5, { speedOverride: 2.0 });
         },
         // 空中打击：ArcFlyer 纵队轰炸，考验横向走位
         p10_aerial: function (sec, frame, diff, w) {
             if (sec === 1 && frame % 60 === 0) {
-                let cnt = diff >= 2 ? 4 : 3;
-                for (let i = 0; i < cnt; i++) spawn('ArcFlyer', w * 0.15 + i * (w * 0.7 / (cnt - 1)), { y: -30 - i * 20 });
+                const cnt = diff >= 2 ? 4 : 3;
+                for (let i = 0; i < cnt; i++) spawn('ArcFlyer', w / 2, { y: -30 - i * 20, isLeft: i % 2 === 0, progress: -i * 0.08 });
             }
-            if (sec >= 6 && frame % 170 === 0) spawn(diff >= 3 ? 'ArcFlyerSwarm' : 'ArcFlyer', rnd(50, w - 50));
-            if (sec >= 9 && frame % 95 === 0) spawn('Locator', rnd(40, w - 40), { speedOverride: 1.4 });
-        }
+            if (sec >= 6 && frame % 180 === 0) spawn(diff >= 3 ? 'ArcFlyerSwarm' : 'ArcFlyer', w / 2);
+            if (sec >= 10 && frame % 100 === 0) spawn('Locator', rnd(40, w - 40), { speedOverride: 1.4 });
+        },
+        // 移动走廊：炮台横排留缺口，读缺口列、提前移位
+        p11_corridor: function (sec, frame, diff, w) {
+            if (frame % 240 === 0 && sec < 20) {
+                const gap = Math.floor(Math.random() * 5), tType = diff >= 2 ? 'TurretSwarm' : 'Turret';
+                for (let col = 0; col < 5; col++) {
+                    if (col === gap) continue;
+                    const e = spawn(tType, w * (col + 0.5) / 5, { isDumbFire: true, fireInterval: 40, speedOverride: 0.6, hpMod: 0.6 });
+                    if (e) e.drift = 0.6;   // 缓慢下压，最终离场
+                }
+            }
+            if (sec >= 4 && frame % 110 === 0) spawn('Locator', rnd(30, w - 30), { speedOverride: 1.4 });
+        },
+        // 交叉弹幕：先清杂兵，再拆两翼固定弹幕炮台
+        p12_crossfire: function (sec, frame, diff, w) {
+            if (sec < 4 && frame % 70 === 0) spawn('Locator', rnd(40, w - 40), { speedOverride: 1.4 });
+            if (sec === 3 && frame % 60 === 0) {
+                const n = diff >= 2 ? 3 : 2;
+                for (let i = 0; i < n; i++) {
+                    spawn('Turret', w * 0.1, { isDumbFire: true, y: -40 - i * 60, fireInterval: 50 + i * 10 });
+                    spawn('Turret', w * 0.9, { isDumbFire: true, y: -40 - i * 60, fireInterval: 55 + i * 10 });
+                }
+                if (diff >= 3) spawn('TurretSwarm', w * 0.5, { isDumbFire: true, fireInterval: 35 });
+            }
+            if (sec >= 8 && frame % 160 === 0) spawn(diff >= 2 ? 'WandererHigh' : 'WandererLow', rnd(60, w - 60), { side: null });
+        },
+        // 闪电压制：8 秒循环——冲锋 → 续压 → 喘息，对准冲锋波放技能
+        p13_blitz: function (sec, frame, diff, w) {
+            const cycle = sec % 8;
+            if (cycle === 0 && frame % 60 === 0) {
+                const cnt = diff >= 2 ? 7 : 5;
+                for (let i = 0; i < cnt; i++) spawn('Kamikaze', w * (i + 0.5) / cnt, { speedOverride: 2.0 + diff * 0.3 });
+            }
+            if (cycle >= 2 && cycle <= 5 && frame % 150 === 0) spawn('WandererHigh', rnd(40, w - 40), { speedOverride: 1.4, side: null });
+            if (diff >= 2 && cycle >= 6 && frame % 120 === 0) spawn('KamikazeSwarm', rnd(40, w - 40), { speedOverride: 1.8 });
+        },
+
+        // ─── 第二扇区专属波次 ───────────────────────────────
+        // 深空坠落：开场密度更低，深渊难度混入深渊流星
+        s2_starfall: function (sec, frame, diff, w) {
+            const dMult = [1.0, 1.15, 1.3, 1.3][diff] || 1;
+            const baseD = sec < 8 ? 0.015 : (sec < 15 ? 0.04 : 0.058);
+            if (Math.random() < baseD * dMult) {
+                const abyss = diff >= 3 && Math.random() < 0.05, r = Math.random();
+                spawn(abyss ? 'LocatorSwarm' : 'Locator', rnd(30, w - 30), { speedOverride: 3.0 + diff * 0.4 + Math.random() * 1.2, hpMod: 0.5, forceHeal: !abyss && r < 0.2, forceBattery: !abyss && r >= 0.2 && r < 0.4 });
+            }
+            const ci = sec < 10 ? 120 : 90;
+            if (frame % ci === 0) {
+                const cx = rnd(60, w - 60), cnt = Math.round((sec < 8 ? 2 : (diff >= 2 ? 4 : 3)) * dMult);
+                const spd = sec < 12 ? (1.8 + diff * 0.25) : (2.8 + diff * 0.4);
+                for (let i = 0; i < cnt; i++) {
+                    const r2 = Math.random(), opt = { speedOverride: spd, hpMod: 0.5, y: -50 + (Math.random() - 0.5) * 20 };
+                    if (diff >= 3 && Math.random() < 0.05) { spawn('LocatorSwarm', cx + (Math.random() - 0.5) * 20, opt); continue; }
+                    opt.forceHeal = r2 < 0.15; opt.forceBattery = r2 >= 0.15 && r2 < 0.3;
+                    spawn('Locator', cx + (Math.random() - 0.5) * 20, opt);
+                }
+            }
+            if (sec > 8 && frame % 180 === 0 && Math.random() < 0.22) spawn('CrystalLocator', rnd(30, w - 30), { speedOverride: 1.0 + Math.random() * 0.8 });
+        },
+        // 补给方阵 II：8 列长阵，内藏 1–2 个水晶，深渊外圈换成深渊敌机
+        s2_supply: function (sec, frame, diff, w) {
+            if (sec !== 1 || frame % 60 !== 0) return;
+            const dMult = [1.0, 1.15, 1.3, 1.3][diff] || 1;
+            const cols = 8, rows = Math.min(16, Math.round(11 * dMult)), sW = w / (cols + 1);
+            const grid = [];
+            for (let r = 0; r < rows; r++) {
+                grid[r] = [];
+                for (let c = 0; c < cols; c++) {
+                    const outer = r === 0 || r === rows - 1 || c === 0 || c === cols - 1;
+                    if (outer && diff >= 3) grid[r][c] = 'abyss';
+                    else { const q = Math.random(); grid[r][c] = q < 0.06 ? 'battery' : (q < 0.12 ? 'heal' : 'normal'); }
+                }
+            }
+            const eligible = [];
+            for (let r = 1; r < rows - 1; r++) for (let c = 1; c < cols - 1; c++) if (grid[r][c] === 'normal') eligible.push([r, c]);
+            for (let i = eligible.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [eligible[i], eligible[j]] = [eligible[j], eligible[i]]; }
+            const want = 1 + Math.floor(Math.random() * 2), chosen = [];
+            for (const [r, c] of eligible) {
+                if (chosen.some(([cr, cc]) => Math.abs(cr - r) <= 1 && Math.abs(cc - c) <= 1)) continue;
+                chosen.push([r, c]); grid[r][c] = 'crystal';
+                if (chosen.length >= want) break;
+            }
+            for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+                const gx = sW * (c + 1), gy = -40 - r * 32, cell = grid[r][c];
+                if (cell === 'crystal') spawn('CrystalLocator', gx, { speedOverride: 0.6, y: gy });
+                else if (cell === 'abyss') spawn('LocatorSwarm', gx, { speedOverride: 0.6, hpMod: 0.45, y: gy });
+                else spawn('Locator', gx, { speedOverride: 0.6, hpMod: 0.45, y: gy, forceHeal: cell === 'heal', forceBattery: cell === 'battery' });
+            }
+        },
+        // 掩护射击：炮台列阵 + 两翼变异炮台，随后持续弹出 Locator 编队
+        s2_cover_fire: function (sec, frame, diff, w) {
+            const dMult = [1.0, 1.15, 1.3, 1.3][diff] || 1;
+            if (sec === 1 && frame % 60 === 0) {
+                const n = Math.round(4 * dMult);
+                for (let i = 0; i < n; i++) {
+                    const abyss = diff >= 3 ? true : Math.random() < (diff >= 2 ? 0.5 : 0.2);
+                    spawn(abyss ? 'TurretSwarm' : 'Turret', w * (i + 0.5) / n, { fireInterval: 64 });
+                }
+                const prob = [0.35, 0.7, 1, 1][diff], cnt = diff >= 2 ? 2 : 1;
+                if (Math.random() < prob) {
+                    const lx = w * (0.08 + Math.random() * 0.08), rx = w * (0.84 + Math.random() * 0.08);
+                    if (cnt === 1) spawn('MutantTurret', Math.random() < 0.5 ? lx : rx, { isAbyss: diff >= 3 });
+                    else { spawn('MutantTurret', lx, { isAbyss: diff >= 3 }); spawn('MutantTurret', rx, { isAbyss: diff >= 3 }); }
+                }
+            }
+            const li = Math.round(120 / dMult);
+            if (sec >= 8 && sec < 22 && frame % li === 0) {
+                const lt = Math.random() < [0, 0, 0.1, 0.25][diff] ? 'LocatorSwarm' : 'Locator', r = Math.random() * 10;
+                if (r < 5) spawn(lt, rnd(40, w - 40), { speedOverride: 1.5 });
+                else if (r < 8) { const n = 3 + Math.floor(Math.random() * 2); for (let i = 0; i < n; i++) spawn(lt, w / 2 + (i - (n - 1) / 2) * 40, { speedOverride: 1.3 }); }
+                else if (r < 9.5) { const n = 5 + Math.floor(Math.random() * 3), sp = Math.min(35, (w - 80) / n); for (let i = 0; i < n; i++) spawn(lt, w / 2 + (i - (n - 1) / 2) * sp, { speedOverride: 1.2 }); }
+                else spawn(diff >= 3 ? 'TankSwarm' : 'Tank', rnd(40, w - 40));
+            }
+        },
+        s2_iron_barrel: null,   // 文件末尾赋值：复用 p3_gather
+        s2_flanker: null        // 文件末尾赋值：复用 p9_flanker
     },
 
     cassettes: {
         'sector1': {
             name: "区域 1 · 废星边缘", short: "废星边缘", mode: 'campaign', track: 'bgm',
-            shopItems: 'ALL',
-            disable_director: true,
+            shopItems: 'ALL', bossMk: 1,
             state: { currentWave: 0, waveTimer: 0 },
             timeline: [
-                { type: "p1_intro",      duration: 20 },
-                { type: "p0_rest",       exitConditions: { logic: "OR", rules: [{ type: "time_limit", value: 8 }, { type: "clear_all", value: true }] } },
-                { type: "p5_supply",     duration: 12 },
-                { type: "p0_rest",       duration: 10 },
-                { type: "p2_cover",      duration: 28 },
-                { type: "p0_rest",       exitConditions: { logic: "OR", rules: [{ type: "time_limit", value: 12 }, { type: "clear_all", value: true }] } },
-                { type: "p9_flanker",    duration: 22 },
-                { type: "p0_rest",       duration: 10 },
-                { type: "p3_gather",     duration: 26 },
-                { type: "p0_rest",       exitConditions: { logic: "OR", rules: [{ type: "time_limit", value: 12 }, { type: "clear_all", value: true }] } },
-                { type: "p10_aerial",    duration: 20 },
-                { type: "p0_rest",       duration: 10 },
-                { type: "p4_swarm_cover",duration: 28 },
-                { type: "p0_rest",       exitConditions: { logic: "OR", rules: [{ type: "time_limit", value: 12 }, { type: "clear_all", value: true }] } },
-                { type: "p7_synergy",    duration: 22 },
-                { type: "p0_rest",       duration: 10 },
-                { type: "p6_press",      duration: 24 },
-                { type: "p0_rest",       exitConditions: { logic: "OR", rules: [{ type: "time_limit", value: 14 }, { type: "clear_all", value: true }] } },
-                { type: "p8_boss",       duration: 9999 }
+                // Act 1：发育期，建立资源基础
+                { type: "p0_starfall",    duration: 20 },
+                { type: "p0_rest",        duration: 8 },
+                { type: "p1_intro",       duration: 20 },
+                { type: "p0_rest",        duration: 8 },
+                // Act 2：机制入门（补给 + 炮台 + 侧翼）
+                { type: "p5_supply",      duration: 18 },
+                { type: "p0_rest",        duration: 10 },
+                { type: "p2_cover",       duration: 22 },
+                { type: "p0_rest",        duration: 10 },
+                { type: "p9_flanker",     duration: 22 },
+                { type: "p0_rest",        duration: 10 },
+                // Act 3：空间谜题
+                { type: "p11_corridor",   duration: 22 },
+                { type: "p0_rest",        duration: 10 },
+                { type: "p3_gather",      duration: 25 },
+                { type: "p0_rest",        duration: 10 },
+                { type: "p5_supply",      duration: 15 },
+                { type: "p0_rest",        duration: 12 },
+                // Act 4：高压进阶
+                { type: "p12_crossfire",  duration: 22 },
+                { type: "p0_rest",        duration: 12 },
+                { type: "p4_swarm_cover", duration: 28 },
+                { type: "p0_rest",        duration: 10 },
+                { type: "p13_blitz",      duration: 22 },
+                { type: "p0_rest",        duration: 10 },
+                // Act 5：最终高潮
+                { type: "p6_press",       duration: 25 },
+                { type: "p0_rest",        duration: 12 },
+                { type: "p8_boss",        duration: 9999 }
             ],
+            script: function (sec, frame) { campaignScript(this, frame); }
+        },
 
-            // 每帧由引擎调用（sec = 关卡秒数，frame = 全局帧）
-            script: function (sec, frame) {
-                let w = width;
-                let st = this.state;
-                let wave = this.timeline[st.currentWave];
-                if (!wave) return;
-
-                if (WORKSHOP.patterns[wave.type]) WORKSHOP.patterns[wave.type](st.waveTimer, frame, currentDifficulty, w);
-
-                if (frame % 60 === 0) {
-                    if (st.waveTimer === 0) {
-                        let meta = WORKSHOP.waveNames[wave.type] || { name: `未知波次: ${wave.type}`, color: "#ffffff" };
-                        let info = waveInfo(this, st.currentWave);
-                        if (typeof EventBus !== 'undefined') EventBus.emit('WAVE_STARTED', { ...meta, ...info, type: wave.type, duration: wave.duration || (wave.exitConditions ? wave.exitConditions.rules.find(r => r.type === 'time_limit')?.value : 0) });
-                    }
-                    st.waveTimer++;
-                    let shouldExit = false;
-                    if (wave.exitConditions) {
-                        let rules = wave.exitConditions.rules || [];
-                        let logic = wave.exitConditions.logic || "OR";
-                        let res = rules.map(rule => {
-                            if (rule.type === "time_limit") return st.waveTimer >= rule.value;
-                            if (rule.type === "clear_all") return enemies.filter(e => !e.isDecor).length === 0 && st.waveTimer > 3;
-                            if (rule.type === "player_hp_below") return (player.hp / player.maxHp) < rule.value;
-                            return false;
-                        });
-                        shouldExit = logic === "AND" ? (res.length > 0 && res.every(Boolean)) : res.some(Boolean);
-                    } else if (st.waveTimer >= (wave.duration || 999)) shouldExit = true;
-
-                    if (shouldExit) {
-                        let next = this.timeline[st.currentWave + 1];
-                        if (next && typeof EventBus !== 'undefined') EventBus.emit('WAVE_ENDED', { type: wave.type, nextType: next.type });
-                        st.currentWave++;
-                        st.waveTimer = 0;
-                    }
-                }
-            }
+        'sector2': {
+            name: "区域 2 · 深邃裂隙", short: "深邃裂隙", mode: 'campaign', track: 'bgm',
+            shopItems: 'ALL', bossMk: 2, levelHpBoost: 0.15,
+            state: { currentWave: 0, waveTimer: 0 },
+            timeline: [
+                // Act 1：资源建设
+                { type: "s2_starfall",        duration: 25 },
+                { type: "p0_rest",            duration: 10 },
+                { type: "s2_supply",          duration: 20 },
+                { type: "p0_rest",            duration: 10 },
+                // Act 2：机制引入
+                { type: "p_fragment_rain",    duration: 22 },
+                { type: "p0_rest",            duration: 10 },
+                { type: "s2_cover_fire",      duration: 25 },
+                { type: "p0_rest",            duration: 10 },
+                // Act 3：压力升级
+                { type: "p_rainbow_cross",    duration: 22 },
+                { type: "p0_rest",            duration: 10 },
+                { type: "s2_iron_barrel",     duration: 25 },
+                { type: "p0_rest",            duration: 10 },
+                // Act 4：精英测试
+                { type: "s2_flanker",         duration: 22 },
+                { type: "p0_rest",            duration: 10 },
+                { type: "s2_supply",          duration: 20 },
+                { type: "p0_rest",            duration: 12 },
+                // Act 5：最终冲刺
+                { type: "p_phantom_assassin", duration: 25 },
+                { type: "p0_rest",            duration: 10 },
+                { type: "p_meat_grinder",     duration: 25 },
+                { type: "p0_rest",            duration: 12 },
+                { type: "p8_boss",            duration: 9999 }
+            ],
+            script: function (sec, frame) { campaignScript(this, frame); }
         },
 
         'neon_crash': {
@@ -409,7 +617,7 @@ window.WORKSHOP = {
         'endless': {
             name: "无尽深空 · 导演模式", short: "无尽深空", mode: 'endless', track: 'bgm',
             shopItems: 'ALL',
-            // 恢复初代「导演点数」系统：预算随时间与玩家强度增长
+            // 初代「导演点数」系统：预算随时间与玩家强度增长
             director: { rate: 1.0, bossEvery: 150, supplyChance: 0.05, maxPurchasesPerTick: 2 }
         },
 
@@ -422,13 +630,113 @@ window.WORKSHOP = {
 };
 
 function rnd(a, b) { return a + Math.random() * (b - a); }
-function spawn(type, x, opt) { window.spawnEnemyByType(type, x, opt || {}); }
+function spawn(type, x, opt) { return window.spawnEnemyByType(type, x, opt || {}); }
+
 // 计算时间轴里「第几波 / 共几波」（休整期不计数）
 function waveInfo(cassette, idx) {
     const combat = cassette.timeline.filter(w => w.type !== 'p0_rest');
-    const total = combat.length;
     let n = 0;
     for (let i = 0; i <= idx && i < cassette.timeline.length; i++) if (cassette.timeline[i].type !== 'p0_rest') n++;
     const cur = cassette.timeline[idx];
-    return { index: n, total, isRest: cur && cur.type === 'p0_rest', isBoss: cur && cur.type === 'p8_boss' };
+    return { index: n, total: combat.length, isRest: !!cur && cur.type === 'p0_rest', isBoss: !!cur && cur.type === 'p8_boss' };
 }
+
+// ═══════════ 战役引擎（两个扇区共用）═══════════
+// 规则：每个战斗波次「清场才推进」——
+//   1) 提前清场：本波已出怪且 3 秒没有新怪，场上清空即进入下一波；
+//   2) 计时结束：停止出怪，等待残敌清空（超过 30 秒强制推进，防止卡关）。
+// 开场流星 / 补给方阵 / 休整期 / Boss 不允许提前结束。
+const NON_EARLY_EXIT = ['p0_rest', 'p0_starfall', 's2_starfall', 'p5_supply', 's2_supply', 'p8_boss'];
+function campaignScript(cas, frame) {
+    const st = cas.state, wave = cas.timeline[st.currentWave];
+    if (!wave) return;
+    const alive = enemies.reduce((n, e) => n + (e.active && !e.isDecor ? 1 : 0), 0);
+
+    // —— 首帧：广播波次开始 ——
+    if (!st.announced) {
+        st.announced = true;
+        const meta = WORKSHOP.waveNames[wave.type] || { name: `未知波次: ${wave.type}`, color: '#ffffff' };
+        EventBus.emit('WAVE_STARTED', { ...meta, ...waveInfo(cas, st.currentWave), type: wave.type, duration: wave.duration });
+    }
+
+    // —— 推进判定 ——
+    const early = !NON_EARLY_EXIT.includes(wave.type) && (st.spawned || 0) > 0 && frameCount - (st.lastSpawn || 0) > 180 && alive === 0;
+    const supplyClear = wave.type.includes('supply') && st.waveTimer >= 3 && (st.spawned || 0) > 0 && alive === 0;
+    const timerClear = st.timerDone && (alive === 0 || st.waitFrames > 1800);
+    if (early || supplyClear || timerClear) { advanceWave(cas); return; }
+
+    if (!st.timerDone && WORKSHOP.patterns[wave.type]) WORKSHOP.patterns[wave.type](st.waveTimer, frame, currentDifficulty, width);
+    if (st.timerDone) {
+        st.waitFrames = (st.waitFrames || 0) + 1;
+        if (st.waitFrames === 240) EventBus.emit('WAVE_WAITING', { alive });
+    }
+
+    if (frame % 60 === 0 && !st.timerDone) {
+        st.waveTimer++;
+        if (st.waveTimer >= (wave.duration || 999)) {
+            if (alive > 0 && wave.type !== 'p0_rest') { st.timerDone = true; st.waitFrames = 0; }
+            else advanceWave(cas);
+        }
+    }
+}
+function advanceWave(cas) {
+    const st = cas.state, wave = cas.timeline[st.currentWave], next = cas.timeline[st.currentWave + 1];
+    if (next) EventBus.emit('WAVE_ENDED', { type: wave.type, nextType: next.type, nextIndex: st.currentWave + 1 });
+    st.currentWave++;
+    st.waveTimer = 0; st.spawned = 0; st.lastSpawn = 0; st.timerDone = false; st.waitFrames = 0; st.announced = false;
+}
+
+// ═══════════ 第二扇区复用 / 新波次 ═══════════
+WORKSHOP.patterns.s2_iron_barrel = WORKSHOP.patterns.p3_gather;
+WORKSHOP.patterns.s2_flanker = WORKSHOP.patterns.p9_flanker;
+
+// 碎片雨：落点区域每 7 秒轮换（左 → 右 → 中），三列纵队 + 高速碎片
+WORKSHOP.patterns.p_fragment_rain = function (sec, frame, diff, w) {
+    const zone = Math.floor(sec / 7) % 3, zx = [w * 0.22, w * 0.78, w * 0.5][zone];
+    if (sec >= 20) return;
+    if (frame % 45 === 0) for (let i = -1; i <= 1; i++) spawn(diff >= 2 ? 'LocatorSwarm' : 'Locator', zx + i * 30, { speedOverride: 1.2 + diff * 0.1 });
+    if (frame % 16 === 0 && Math.random() < 0.55) spawn('Locator', zx + rnd(-70, 70), { speedOverride: 3.4 + Math.random() * 1.4, hpMod: 0.35, vx: rnd(-0.8, 0.8), noVariant: true });
+    if (sec % 7 === 6 && frame % 60 === 0) EventBus.emit('ZONE_SHIFT', { x: [w * 0.78, w * 0.5, w * 0.22][zone] });
+    if (diff >= 2 && sec >= 10 && frame % 480 === 0) spawn('Tank', w / 2, { speedOverride: 0.7 });
+};
+// 虹桥交叉：两侧弧线机交叉轰炸 + 斜向对穿的流光编队
+WORKSHOP.patterns.p_rainbow_cross = function (sec, frame, diff, w) {
+    if (sec >= 20) return;
+    const t = diff >= 2 ? 'ArcFlyerSwarm' : 'ArcFlyer';
+    if (frame % 240 === 0) { spawn(t, 0, { y: -20, isLeft: true }); spawn(t, 0, { y: 30, isLeft: false }); }
+    if (sec >= 3 && frame % 26 === 0) {
+        const fromLeft = Math.floor(frame / 156) % 2 === 0;
+        spawn('Locator', fromLeft ? 10 : w - 10, { speedOverride: 1.5 + diff * 0.1, vx: fromLeft ? 1.5 : -1.5, hpMod: 0.7 });
+    }
+    if (sec >= 12 && frame % 200 === 0) spawn(diff >= 2 ? 'KamikazeSwarm' : 'Kamikaze', w / 2, { speedOverride: 2.2 });
+};
+// 幻影刺客：水晶诱饵编队背后藏着特攻自爆机；中段起刺客从两侧中屏切入
+WORKSHOP.patterns.p_phantom_assassin = function (sec, frame, diff, w) {
+    if (sec >= 22) return;
+    const clusters = sec >= 12 ? 2 : 1;
+    if (frame % 420 === 0) {
+        for (let k = 0; k < clusters; k++) {
+            const cx = (k === 0 ? 0.35 : 0.65) * w + rnd(-30, 30);
+            for (let i = -1; i <= 1; i++) spawn('CrystalLocator', cx + i * 34, { speedOverride: 0.5, y: -30 });
+            spawn('KamikazeSpec', cx, { speedOverride: 0.5, y: -80 });
+        }
+    }
+    if (sec >= 4 && frame % (diff >= 2 ? 120 : 160) === 0) {
+        const left = Math.random() < 0.5;
+        const e = spawn(diff >= 2 ? 'KamikazeSwarm' : 'Kamikaze', left ? 18 : w - 18, { y: height * (0.22 + Math.random() * 0.2) });
+        if (e) { e.state = 'WARN'; e.timer = e.warnTime + 18; e.phantom = 40; }
+    }
+};
+// 绞肉机：两翼固定弹幕墙 + 高密度杂兵碾压，定时压上重装坦克
+WORKSHOP.patterns.p_meat_grinder = function (sec, frame, diff, w) {
+    if (sec >= 23) return;
+    if (sec === 1 && frame % 60 === 0) {
+        const tt = diff >= 2 ? 'TurretSwarm' : 'Turret';
+        spawn(tt, 24, { isDumbFire: true, fireInterval: 44, hpMod: 0.7 });
+        spawn(tt, w - 24, { isDumbFire: true, fireInterval: 44, hpMod: 0.7 });
+    }
+    const lType = diff >= 2 ? 'LocatorSwarm' : 'Locator';
+    if (frame % (diff >= 2 ? 22 : 26) === 0) spawn(Math.random() < 0.6 ? 'Locator' : lType, rnd(40, w - 40), { speedOverride: 1.0 + diff * 0.15 });
+    if (sec >= 5 && frame % 600 === 0) spawn(diff >= 3 ? 'TankSwarm' : 'Tank', w / 2, { speedOverride: 0.65 });
+    if (sec === 13 && frame % 60 === 0) spawn('Formation_Ambush', w / 2);
+};

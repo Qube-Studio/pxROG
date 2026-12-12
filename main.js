@@ -25,7 +25,8 @@ let canvas, ctx;
 let gameState = 'BOOT';                 // BOOT / TITLE / PLAYING / PAUSED / TERMINAL / RESULTS
 let currentLevel = 'sector1', currentDifficulty = 1, unlockedDifficulty = 0, abyssCleared = false;
 let player = null;
-let bullets = [], enemyBullets = [], enemies = [], particles = [], items = [], floatingTexts = [], effects = [], wingmen = [], pendingFX = [];
+let bullets = [], enemyBullets = [], enemies = [], particles = [], items = [], floatingTexts = [], effects = [], pendingFX = [];
+let nuclearBW = 0;                      // PNAM-1 核爆后的黑白画面帧数
 let frameCount = 0, levelFrames = 0, gameTimeSeconds = 0;
 let score = 0, comboCount = 0, comboTimer = 0;
 const COMBO_WINDOW = 120;
@@ -46,14 +47,7 @@ let wasSkillFull = false, heartbeatT = 0;
 const BASE_REFRESH_COST = WORKSHOP.data.economy.refresh_cost || 1.0;
 const WORKSHOP_DEFAULT = JSON.stringify(WORKSHOP.data);
 
-// 蓝轨超频：价格固定、阶梯成长（原版设计）
-const BLUE_TECH_TIERS = {
-    fireRate: { values: [0.05, 0.08, 0.13, 0.20], costs: [0.8, 1.5, 2.5, 3.8] },
-    damage:   { values: [2, 3, 5, 8],             costs: [0.4, 1.3, 3.0, 5.0] },
-    maxHp:    { values: [20, 50, 80, 120],        costs: [1.2, 2.2, 3.8, 6.5] }
-};
-
-function newStats() { return { kills: 0, spawned: 0, damageDealt: 0, damageTaken: 0, hits: 0, ptEarned: 0, ptSpent: 0, maxCombo: 0, rams: 0, perfects: 0, leaks: 0, purchases: 0, skills: 0, bossKills: 0, waves: 0 }; }
+function newStats() { return { kills: 0, spawned: 0, damageDealt: 0, damageTaken: 0, hits: 0, ptEarned: 0, ptSpent: 0, maxCombo: 0, rams: 0, perfects: 0, leaks: 0, purchases: 0, skills: 0, bossKills: 0, waves: 0, intercepts: 0, mended: 0, nukes: 0, armsFired: 0, crystals: 0, grazes: 0, armorAbsorbed: 0, armorHits: 0 }; }
 function newOffsets() { return { hp: { x: 0, y: 0, vx: 0, vy: 0 }, pt: { x: 0, y: 0, vx: 0, vy: 0 }, skill: { x: 0, y: 0, vx: 0, vy: 0 } }; }
 function getCassette() { return WORKSHOP.cassettes[currentLevel] || WORKSHOP.cassettes.debug; }
 function musicTime() { return rhythm ? rhythm.clock : levelFrames / 60; }
@@ -182,6 +176,7 @@ const Input = {
         if (e.repeat) return;
         if (gameState === 'PLAYING') {
             if (currentLevel === 'debug' && (c === 'KeyG' || c === 'KeyN' || c === 'KeyX')) debugKey(c);
+            else if (/^(Digit|Numpad)[1-5]$/.test(c)) Arsenal.fire(+c.slice(-1));
             else if (c === 'Space' || c === 'KeyJ' || c === 'KeyK') activateSkill();
             else if (c === 'KeyE' || c === 'Tab' || c === 'KeyB') toggleTerminal();
             else if (c === 'Escape' || c === 'KeyP') togglePause();
@@ -198,7 +193,12 @@ const Input = {
                 else if (c === 'ArrowUp' || c === 'KeyW') { e.preventDefault(); UI.titleNav(-1, 0); }
                 else if (c === 'ArrowLeft' || c === 'KeyA') UI.titleNav(0, -1);
                 else if (c === 'ArrowRight' || c === 'KeyD') UI.titleNav(0, 1);
-                else if (c === 'Enter' && !document.activeElement.closest('.mode-card,button')) startGame('sector1');
+                else if (c === 'Enter' && !document.activeElement.closest('.mode-card,button')) openMode('sector1');
+            } else if (UI.current === 'hangar') {
+                if (c === 'ArrowLeft' || c === 'KeyA' || c === 'KeyQ') UI.hangarShip(-1);
+                else if (c === 'ArrowRight' || c === 'KeyD' || c === 'KeyE') UI.hangarShip(1);
+                else if (c === 'Enter' && !document.activeElement.closest('button')) launchFromHangar();
+                else if (c === 'Escape') { sfx('click'); UI.show('title'); }
             } else if (c === 'Escape') { sfx('click'); if (UI.current === 'settings') UI.closeSettings(); else UI.show('title'); }
         } else if (gameState === 'RESULTS') {
             if (c === 'Enter' && !document.activeElement.closest('button')) restartGame();
@@ -216,13 +216,19 @@ const Input = {
             if (Math.abs(ax) > dz) mx += ax; if (Math.abs(ay) > dz) my += ay;
             const b = i => gp.buttons[i] && gp.buttons[i].pressed;
             if (b(14)) mx -= 1; if (b(15)) mx += 1; if (b(12)) my -= 1; if (b(13)) my += 1;
-            if (b(4) || b(5) || b(6) || b(7)) focus = true;
+            if (b(4) || b(6)) focus = true;
             const edge = i => b(i) && !this.padPrev[i];
-            if (gameState === 'PLAYING') { if (edge(0) || edge(1)) activateSkill(); if (edge(3) || edge(8)) toggleTerminal(); if (edge(9)) togglePause(); }
+            // A 超载 · X/B/RB/RT 手动武装 1–4 · Y/Back 终端 · Start 暂停 · LB/LT 精确移动
+            if (gameState === 'PLAYING') {
+                if (edge(0)) activateSkill();
+                if (edge(2)) Arsenal.fire(1); if (edge(1)) Arsenal.fire(2); if (edge(5)) Arsenal.fire(3); if (edge(7)) Arsenal.fire(4);
+                if (edge(3) || edge(8)) toggleTerminal(); if (edge(9)) togglePause();
+            }
             else if (gameState === 'TERMINAL' && (edge(3) || edge(8) || edge(1))) toggleTerminal();
             else if (gameState === 'PAUSED' && UI.current === 'pause' && (edge(9) || edge(1))) togglePause();
             else if (gameState === 'RESULTS' && edge(0)) restartGame();
-            else if (gameState === 'TITLE' && UI.current === 'title') { if (edge(0)) { const f = document.activeElement.closest('.mode-card'); startGame(f ? f.dataset.level : 'sector1'); } if (edge(13)) UI.titleNav(1, 0); if (edge(12)) UI.titleNav(-1, 0); if (edge(14)) UI.titleNav(0, -1); if (edge(15)) UI.titleNav(0, 1); }
+            else if (gameState === 'TITLE' && UI.current === 'title') { if (edge(0)) { const f = document.activeElement.closest('.mode-card'); openMode(f ? f.dataset.level : 'sector1'); } if (edge(13)) UI.titleNav(1, 0); if (edge(12)) UI.titleNav(-1, 0); if (edge(14)) UI.titleNav(0, -1); if (edge(15)) UI.titleNav(0, 1); }
+            else if (gameState === 'TITLE' && UI.current === 'hangar') { if (edge(14) || edge(4)) UI.hangarShip(-1); if (edge(15) || edge(5)) UI.hangarShip(1); if (edge(0) || edge(9)) launchFromHangar(); if (edge(1)) UI.show('title'); }
             else if (gameState === 'BOOT' && edge(0) && bootReady) bootStart();
             this.padPrev = gp.buttons.map(x => x.pressed);
         }
@@ -231,7 +237,7 @@ const Input = {
         const len = Math.hypot(mx, my);
         if (len > 0.01) {
             if (len > 1) { mx /= len; my /= len; }
-            const ph = WORKSHOP.data.physics, sp = focus ? ph.focus_speed : ph.key_speed, f = ph.player_follow || 0.32;
+            const ph = WORKSHOP.data.physics, sp = (focus ? ph.focus_speed : ph.key_speed) * (player.speedMul || 1), f = ph.player_follow || 0.32;
             player.targetX = player.x + mx * sp / f; player.targetY = player.y + my * sp / f;
             this.kbMoving = true;
             if (!tutorial.moved) { tutorial.moved = true; saveTutorial(); UI.clearHint(); }
@@ -259,6 +265,11 @@ const Systems = {
         EventBus.on('ENTITY_DIED', d => {
             if (!d.killedByPlayer || d.isBoss) return;
             const eco = WORKSHOP.data.economy;
+            if (d.entity && d.entity.isCrystal) {
+                const n = 3 + (Math.random() < 0.5 ? 1 : 0), v = (eco.crystal_pt || 1.5) * DIFF_CONFIG[currentDifficulty].ptMod;
+                for (let i = 0; i < n; i++) items.push(new Item(d.x + rnd(-14, 14), d.y + rnd(-10, 10), 'crystal', v));
+                return;
+            }
             if (d.isHealer) items.push(new Item(d.x, d.y, 'hp', { isElite: d.isElite }));
             else if (d.isBattery) items.push(new Item(d.x, d.y, 'energy', Math.max(15, (d.weight || 1) * 5)));
             else {
@@ -286,7 +297,7 @@ const Systems = {
                 pushFloatingText(d.x, d.y - 24, `${comboCount} COMBO`, color, false, false, '', 9);
                 triggerShake(3, 4);
             }
-            gainSkillEnergy((eco.kill_energy || 1) + (player.upgrades.rapid_charge || 0));
+            gainSkillEnergy(eco.kill_energy || 1);
         });
         EventBus.on('ENTITY_DAMAGED', d => {
             if (!d.isPlayer) return;
@@ -305,26 +316,41 @@ const Systems = {
                 meta = Object.assign({}, meta, preBoss
                     ? { name: '最后的补给', sub: '强敌信号逼近 · 黑市已补货', color: '#ffb800' }
                     : { sub: '补给时间 · 黑市已补货' });
+                // 先存档再发放休整奖励：读档后奖励只会再发一次，不会叠加
+                if (cas.mode === 'campaign' && cas.state.currentWave > 0) saveCheckpoint();
                 sfx('rest');
                 restockShop();
                 const lv = player.upgrades.shield_gen || 0;
                 if (lv > 0) { const amt = player.heal(player.maxHp * 0.08 * lv); if (amt > 0) showSystemMessage(`>> 屏障再生：耐久 +${Math.round(amt)}`, '#3dff8a'); }
+                const ra = player.ship.restArmor || 0;
+                if (ra > 0) { const got = player.addArmor(ra); if (got > 0) setTimeout(() => showSystemMessage(`>> 壁垒协议：护甲 +${Math.round(got)}`, '#ffd23f'), 600); }
+                UI.pulseTerminal();
                 if (!tutorial.rest) setTimeout(() => { if (gameState === 'PLAYING') { tutorial.rest = true; saveTutorial(); UI.hint(`休整期：打开<b>战术终端</b>${isTouchDevice ? '（左下角）' : '（E 键）'}<br>用算力 PT 强化战机`, 6000); } }, 1800);
             } else if (meta.isBoss) {
                 return; // Boss 自带 WARNING
             } else { sfx('wave'); if (!meta.isToast) stats.waves++; }
             UI.waveBanner(meta);
         });
+        EventBus.on('WAVE_WAITING', () => { if (!isAttract) showSystemMessage('>> 计时结束：清除残敌以推进', '#ff9a3c'); });
+        EventBus.on('ZONE_SHIFT', d => {
+            if (isAttract) return;
+            showSystemMessage('>> 碎片落点转移', '#9fb3c8');
+            effects.push(new RingFX(d.x, 40, 60, '#9fb3c8', 30, 2));
+            for (let i = 0; i < 3; i++) pendingFX.push({ at: frameCount + i * 10, fn: () => effects.push(new RingFX(d.x, 40, 40, '#e4c2ff', 18, 1)) });
+        });
         // —— Boss ——
         EventBus.on('BOSS_SPAWNED', d => {
             bossRef = d.boss; isBossSpawned = true;
             if (isAttract) return;
-            UI.bossWarning(d.name, d.boss.tier > 1 ? `SCRAP DOMINATOR MK.${d.boss.tier}` : 'SCRAP DOMINATOR APPROACHING');
+            UI.bossWarning(d.name, d.boss.mk >= 2 ? 'DOMINATOR MK.II · REINFORCED' : (d.boss.tier > 1 ? `SCRAP DOMINATOR MK.${d.boss.tier}` : 'SCRAP DOMINATOR APPROACHING'));
             UI.el.bossName.textContent = d.name;
             sfx('warning');
             if (getCassette().mode !== 'rhythm') AudioSystem.playTrack('boss', { restart: true, fade: 1.6 });
         });
-        EventBus.on('BOSS_PHASE', () => { showSystemMessage('>> 警告：主宰者装甲破裂，进入狂暴模式', '#ff2a55'); });
+        EventBus.on('BOSS_PHASE', d => {
+            const msg = { 2: ['>> 主宰者装甲破损：武装系统升级', '#b45cff'], 3: ['>> 警告：主宰者进入狂暴模式', '#ff2a55'], 4: ['>> 核心过载：主宰者最终阶段', '#ff2a55'] }[d.phase];
+            if (msg) showSystemMessage(msg[0], msg[1]);
+        });
         EventBus.on('BOSS_DEFEATED', d => {
             const b = d.boss;
             stats.bossKills++;
@@ -335,7 +361,8 @@ const Systems = {
             createExplosion(b.x, b.y, '#ffffff', 70, 'big'); flashScreen('255,255,255', 0.8); hitStop(10); triggerShake(20, 30); sfx('explodeL');
             for (let i = 0; i < 8; i++) items.push(new Item(b.x + rnd(-40, 40), b.y + rnd(-30, 30), 'pt_core', 0.8 + b.tier * 0.4));
             items.push(new Item(b.x, b.y, 'hp', { isElite: true }));
-            UI.waveBanner({ name: '主宰者已击破', en: 'DOMINATOR DOWN', color: '#ffd23f', isToast: true, kicker: `BOSS MK.${b.tier}`, sub: '黑市已补货' });
+            UI.waveBanner({ name: '主宰者已击破', en: 'DOMINATOR DOWN', color: '#ffd23f', isToast: true, kicker: `BOSS MK.${b.tier}`, sub: '黑市已补货 · 护甲 +50' });
+            player.addArmor(50);
             restockShop();
             AudioSystem.playTrack('bgm', { restart: false, fade: 1.5 });
             if (director) director.nextBoss = gameTimeSeconds + getCassette().director.bossEvery;
@@ -345,9 +372,10 @@ const Systems = {
     }
 };
 
-function gainSkillEnergy(n) {
+// raw：不受「快速充能」加成（擦弹充能等）
+function gainSkillEnergy(n, raw) {
     if (!player || player.skillActiveTimer > 0) return;
-    const mult = 1 + (player.upgrades.skill_cd || 0) * 0.15;
+    const mult = raw ? 1 : 1 + (player.upgrades.rapid_charge || 0) * 0.15;
     player.skillEnergy = Math.min(player.maxSkillEnergy, player.skillEnergy + n * mult);
 }
 
@@ -403,13 +431,20 @@ window.spawnEnemyByType = function (type, x, options = {}) {
         case 'TurretSwarm': e = new Turret(x, y, true, forceHeal, isDF); break;
         case 'Tank': e = new Tank(x, y); break;
         case 'TankSwarm': e = new Tank(x, y, false, true); break;
+        case 'CrystalLocator': e = new CrystalLocator(x, y, speedOver); break;
+        case 'MutantTurret': e = new MutantTurret(x, y, !!options.isAbyss); break;
     }
     if (!e) return null;
     if (speedOver !== null && e.speed !== undefined) e.speed = speedOver;
     if (forceBat && !forceHeal) e.isBattery = true;
     if (fireInt !== null) { e.fireInterval = fireInt; e.shootTimer = Math.min(e.shootTimer, fireInt); }
+    if (options.hpMod) { e.hp *= options.hpMod; e.maxHp *= options.hpMod; }
+    if (options.vx !== undefined) e.vx = options.vx;
+    if (options.noVariant) e.noVariant = true;
     if (options.elite) e.makeElite();
     enemies.push(e);
+    // 战役：记录本波出怪（清场推进判定用）
+    if (!isAttract) { const cas = getCassette(); if (cas.mode === 'campaign' && cas.state) { cas.state.spawned = (cas.state.spawned || 0) + 1; cas.state.lastSpawn = frameCount; } }
     return e;
 };
 
@@ -444,7 +479,7 @@ function getPlayerPowerScore() {
     if (!player) return 0;
     let p = (player.getStat('damage') - player.baseStats.damage) * 0.2;
     if (player.eq('spread')) p += 5; if (player.eq('laser')) p += 10; if (player.eq('burst_core')) p += 3;
-    p += (player.upgrades.wingman || 0) * 2 + (player.upgrades.aoe || 0) * 2;
+    p += (player.upgrades.wingman || 0) * 2 + (player.upgrades.arms_up || 0) * 2 + player.eq('aoe') * 2;
     return isNaN(p) ? 0 : Math.max(0, p);
 }
 
@@ -463,7 +498,9 @@ function updateEndlessDirector() {
         d.score = 1 + Math.pow(gameTimeSeconds / 60, 1.5) * 0.4 + getPlayerPowerScore() * 0.04;
         if (!isBossSpawned && gameTimeSeconds >= d.nextBoss) {
             d.bossTier++;
-            enemies.push(new BossScrapDominator(width / 2, -70, d.bossTier));
+            const boss = new BossScrapDominator(width / 2, -70, d.bossTier, d.bossTier % 2 === 0 ? 2 : 1);
+            if (d.bossTier === 1) { boss.hp *= 0.7; boss.maxHp = boss.hp; }   // 首只 Boss 出现时配置尚弱
+            enemies.push(boss);
         }
         if (gameTimeSeconds > 0 && gameTimeSeconds % 60 === 0 && !isBossSpawned) { restockShop(); showSystemMessage('>> 黑市已补货', '#ff2a55'); }
     }
@@ -523,24 +560,34 @@ function spawnDirectorGroup(type) {
 // —— 标题画面演示（Attract Mode）——
 const Attract = {
     t: 0, build: 0,
+    // 每套演示：战机 + 武装 + 主炮模块
+    PRESETS: [
+        { ship: 'rt1',  lo: { wingman: ['as1', 'ds1', 'as1'], subweapon: ['rfa', 'avenger'] }, eq: { spread: 2, burst_core: 1 } },
+        { ship: 'rtg2', lo: { wingman: ['as1'], subweapon: ['asr'] }, eq: { laser: 1 } },
+        { ship: 'vx3',  lo: { wingman: ['gt2', 'sh3'], subweapon: ['ts7', 'rg2'] }, eq: { homing: 2, pierce: 2 } },
+        { ship: 'hb4',  lo: { wingman: ['ds1', 'pnam'], subweapon: ['gw9'] }, eq: { pulse: 3, high_explosive: 2 } },
+        { ship: 'vx3',  lo: { wingman: ['as1', 'mr5'], subweapon: ['rfa', 'rg2'] }, eq: { spread: 3 } }
+    ],
     start() {
         isAttract = true; currentDifficulty = currentDifficulty || 0;
         resetWorld();
         levelOverrides = {};
-        player = new Player(true); player.y = height * 0.78; player.targetY = player.y;
         this.t = 0; this.build = 0; this.applyBuild();
     },
     applyBuild() {
-        const presets = [{ spread: 2, burst_core: 1 }, { laser: 1 }, { homing: 2, pierce: 2 }, { pulse: 3, high_explosive: 2 }, { spread: 3, homing: 1 }];
-        const p = presets[this.build % presets.length];
-        for (const id in player.equipment) { const e = player.equipment[id]; e.owned = !!p[id]; e.equipped = !!p[id]; e.level = p[id] || 0; }
-        player.upgrades.wingman = this.build % 2 ? 2 : 0;
-        player.upgrades.aoe = this.build % 3 === 2 ? 1 : 0;
+        const pr = this.PRESETS[this.build % this.PRESETS.length];
+        const ox = player && player.demo ? player.x : width / 2;
+        player = new Player(true, pr.ship); player.x = player.targetX = ox; player.y = height * 0.78; player.targetY = player.y;
+        player.loadout = { primary: 'none', wingman: pr.lo.wingman.slice(), subweapon: pr.lo.subweapon.slice() };
+        for (const id in player.equipment) { const e = player.equipment[id]; e.owned = !!pr.eq[id]; e.equipped = !!pr.eq[id]; e.level = pr.eq[id] || 0; }
+        player.upgrades.wingman = this.build % 2 ? 2 : 1;
+        Arsenal.reset(player);
     },
     update() {
         this.t++;
         if (this.t % 720 === 0) { this.build++; this.applyBuild(); }
         if (this.t % 1500 === 600) { player.skillActiveTimer = 300; player.skillMaxTimer = 300; }
+        if (this.t % 150 === 75 && Arsenal.manual.length) Arsenal.demoFire(1 + Math.floor(this.t / 150) % Arsenal.manual.length);
         // 自动驾驶：追踪最近的敌机
         let tgt = null, best = 1e9;
         for (const e of enemies) { if (!e.active || e.y < 0 || e.y > player.y - 30) continue; const d = Math.abs(e.x - player.x) + (player.y - e.y) * 0.3; if (d < best) { best = d; tgt = e; } }
@@ -563,8 +610,9 @@ const Attract = {
 // ═════════════════════ 商店 / 终端逻辑 ═════════════════════
 function itemAllowed(item, ignoreUnlock) {
     const cas = getCassette(), list = cas.shopItems || 'ALL';
+    if (item.hangarOnly) return false;
     if (list !== 'ALL' && !list.includes(item.id)) return false;
-    if (list === 'ALL' && item.id === 'shock_amp') return false;
+    if (list === 'ALL' && item.listOnly) return false;
     if (list === 'ALL' && !ignoreUnlock && !cas.ignoreUnlocks) {
         if (gameTimeSeconds < (item.unlockTime || 0)) return false;
         if (stats.ptSpent < (item.unlockPT || 0)) return false;
@@ -593,20 +641,45 @@ function generateShopItems() {
     currentShopItems = out;
 }
 function restockShop() { if (player && !player.demo) { generateShopItems(); if (gameState === 'TERMINAL') UI.renderTerminal(); } }
+function itemLevel(opt) {
+    if (opt.type === 'equip') { const e = player.equipment[opt.id]; return e && e.owned ? e.level : 0; }
+    return player.upgrades[opt.id] || 0;
+}
 function getShopCost(opt) {
-    const e = player.equipment[opt.id];
-    let base = opt.type === 'equip' ? (!e || !e.owned ? opt.initialCost : opt.cost + e.level * (opt.costStep || 0)) : opt.cost;
+    let base;
+    if (opt.prices && opt.prices.length) base = opt.prices[Math.min(itemLevel(opt), opt.prices.length - 1)];
+    else { const e = player.equipment[opt.id]; base = opt.type === 'equip' ? (!e || !e.owned ? opt.initialCost : opt.cost + e.level * (opt.costStep || 0)) : opt.cost; }
     const diffMult = currentDifficulty === 3 ? 1.2 : 1.0;
     return Math.round(base * diffMult * (1 + shopInflation / 100) * 10) / 10;
 }
 function refreshCost() { return Math.round(BASE_REFRESH_COST * (currentDifficulty === 3 ? 1.2 : 1) * 10) / 10; }
-function getTechCost(key) { const cfg = BLUE_TECH_TIERS[key], lv = player.techLevels[key] || 0; return Math.round(cfg.costs[lv] * (currentDifficulty === 3 ? 1.2 : 1) * 10) / 10; }
+// 战役：黑市只在休整期开放（科技树 / 装配随时可用）
+function shopLocked() {
+    const cas = getCassette();
+    if (cas.mode !== 'campaign' || !cas.state) return false;
+    const w = cas.timeline[cas.state.currentWave];
+    return !w || w.type !== 'p0_rest';
+}
+// 科技树：普通节点第 k 级需要核心 ≥ k；特化节点需要核心 Lv.4 且前置已点
+function techInfo(node) {
+    const lv = player.tech[node.id] || 0, root = player.tech.root || 0;
+    if (lv >= node.maxLevel) return { lv, maxed: true };
+    let lock = null;
+    if (node.id !== 'root') {
+        if (node.cap) {
+            if ((player.tech[node.prereq] || 0) < 1) lock = `需「${(TECH_TREE.find(t => t.id === node.prereq) || {}).name}」`;
+            else if (root < 4) lock = '需核心 Lv.4';
+        } else if (root < lv + 1) lock = `需核心 Lv.${lv + 1}`;
+    }
+    return { lv, lock, cost: Math.round(node.costs[lv] * (currentDifficulty === 3 ? 1.2 : 1) * 10) / 10 };
+}
 function spend(cost) { player.pt = Math.max(0, Math.round((player.pt - cost) * 1000) / 1000); stats.ptSpent += cost; player.totalUpgradePoints = stats.ptSpent; }
 function denyBuy() { sfx('deny'); uiOffsets.pt.x += 8; }
 
 function buyShopItem(index) {
     const opt = currentShopItems[index];
     if (!opt || opt.soldOut || !player) return;
+    if (shopLocked()) { denyBuy(); return; }
     const cost = getShopCost(opt);
     if (player.pt < cost) { denyBuy(); return; }
     spend(cost);
@@ -619,12 +692,12 @@ function buyShopItem(index) {
             if (player.usedSlots + e.slotCost <= player.maxSlots) e.equipped = true;
             else showSystemMessage('>> 插槽不足：模块已入库，请在「装配」中调整', '#ff9a3c');
         } else e.level++;
-        if (opt.id === 'hp_max' && e.equipped) player.hp += getHpMaxBoost(e.level) - getHpMaxBoost(e.level - 1);
-        if (opt.id === 'debt_protocol') { e.equipped = true; player.pt += 3; stats.ptEarned += 3; showSystemMessage('>> 恶魔契约生效：+3.0 PT，火力永久 -20%', '#ff2a55'); }
     } else {
-        player.upgrades[opt.id] = (player.upgrades[opt.id] || 0) + 1;
+        const n = player.upgrades[opt.id] = (player.upgrades[opt.id] || 0) + 1;
         if (opt.id === 'heal') { const a = player.heal(player.maxHp * 0.25); showSystemMessage(`>> 紧急修复：耐久 +${Math.round(a)}`, '#3dff8a'); }
-        if (opt.id === 'wingman') syncWingmen();
+        if (opt.id === 'temp_armor') { const a = player.addArmor(50); showSystemMessage(a > 0 ? `>> 临时装甲：护甲 +${Math.round(a)}` : '>> 护甲已达上限', '#ffd23f'); }
+        if (opt.id === 'wingman') showSystemMessage(`>> 僚机系统 Lv.${n}：效果 +${n * 25}%`, '#ffd23f');
+        if (opt.id === 'arms_up') showSystemMessage(`>> 军械强化 Lv.${n}：副武器伤害 +${n * 25}%`, '#ff9a3c');
     }
     if (taggedItemId === opt.id) taggedItemId = null;
     currentShopItems[index] = { soldOut: true, id: opt.id, name: opt.name, rarity: opt.rarity };
@@ -633,6 +706,7 @@ function buyShopItem(index) {
 }
 function refreshShop() {
     if (!player) return;
+    if (shopLocked()) { denyBuy(); return; }
     const rc = refreshCost();
     if (player.pt < rc) { denyBuy(); return; }
     spend(rc);
@@ -647,17 +721,16 @@ function toggleTag(index) {
     taggedItemId = taggedItemId === opt.id ? null : opt.id;
     sfx('click'); UI.renderTerminal();
 }
-function buyTech(key) {
-    const cfg = BLUE_TECH_TIERS[key], lv = player.techLevels[key] || 0;
-    if (!cfg || lv >= cfg.values.length) return;
-    const cost = getTechCost(key);
-    if (player.pt < cost) { denyBuy(); return; }
-    spend(cost);
-    const v = cfg.values[lv];
-    if (key === 'fireRate') player.sectorTech.inc_fireRate = v;
-    if (key === 'damage') player.sectorTech.flat_damage = v;
-    if (key === 'maxHp') { player.sectorTech.flat_maxHp = v; player.hp += v - (lv > 0 ? cfg.values[lv - 1] : 0); }
-    player.techLevels[key]++;
+function buyTech(id) {
+    const node = TECH_TREE.find(t => t.id === id);
+    if (!node || !player) return;
+    const info = techInfo(node);
+    if (info.maxed) return;
+    if (info.lock || player.pt + 1e-6 < info.cost) { denyBuy(); return; }
+    spend(info.cost);
+    player.tech[id] = info.lv + 1;
+    if (id === 'hp_max') player.hp = Math.min(player.maxHp, player.hp + 20);
+    stats.purchases++;
     sfx('buy'); UI.renderTerminal();
 }
 function toggleEquip(id) {
@@ -675,14 +748,9 @@ function toggleEquip(id) {
 }
 function canAffordSomething() {
     if (!player) return false;
-    for (const o of currentShopItems) if (!o.soldOut && player.pt >= getShopCost(o)) return true;
-    for (const k in BLUE_TECH_TIERS) { const lv = player.techLevels[k] || 0; if (lv < BLUE_TECH_TIERS[k].values.length && player.pt >= getTechCost(k)) return true; }
+    if (!shopLocked()) for (const o of currentShopItems) if (!o.soldOut && player.pt >= getShopCost(o)) return true;
+    for (const node of TECH_TREE) { const i = techInfo(node); if (!i.maxed && !i.lock && player.pt >= i.cost) return true; }
     return false;
-}
-function syncWingmen() {
-    const n = player ? (player.upgrades.wingman || 0) : 0;
-    while (wingmen.length < n) wingmen.push(new Wingman(wingmen.length));
-    if (wingmen.length > n) wingmen.length = n;
 }
 
 // ═════════════════════ 技能：超载 OVERDRIVE ═════════════════════
@@ -703,7 +771,7 @@ function activateSkill() {
         for (let i = 0; i < 24; i++) { const a = TAU / 24 * i, sp = 4 + Math.random() * 4; particles.push(new Particle(player.x, player.y, i % 3 ? '#00e5ff' : '#ffd23f', Math.cos(a) * sp, Math.sin(a) * sp, 24, 'spark')); }
         triggerShake(10, 12); flashScreen('0,229,255', 0.35); hitStop(4);
         sfx('skill');
-        UI.waveBanner({ name: '超载', en: 'OVERDRIVE', color: '#ffd23f', isToast: true, kicker: getCassette().mode === 'rhythm' ? 'ALL RAMS PERFECT' : 'CRIT +80% · RATE ×1.5' });
+        UI.waveBanner({ name: '超载', en: 'OVERDRIVE', color: '#ffd23f', isToast: true, kicker: getCassette().mode === 'rhythm' ? 'ALL RAMS PERFECT' : `CRIT +80% · RATE +${player.tech.spd_skill ? 75 : 25}%` });
         if (!tutorial.skill) { tutorial.skill = true; saveTutorial(); UI.clearHint(); }
     } else {
         sfx('deny'); UI.shakeSkill(); uiOffsets.skill.x += 6;
@@ -807,7 +875,7 @@ const Background = {
 };
 
 // ═════════════════════ 主循环 ═════════════════════
-let lastTs = 0, acc = 0, fpsT = 0, fpsN = 0, fps = 60;
+let lastTs = 0, acc = 0, fpsT = 0, fpsN = 0, fps = 60, lastBW = 0;
 const STEP = 1000 / 60;
 
 function frame(ts) {
@@ -826,6 +894,7 @@ function frame(ts) {
 
 function tick() {
     frameCount++;
+    if (nuclearBW > 0 && gameState !== 'PAUSED' && gameState !== 'TERMINAL') nuclearBW--;
     Input.poll();
     if (gameState === 'BOOT') return;
     const live = gameState === 'PLAYING' || (gameState === 'TITLE' && isAttract);
@@ -843,8 +912,8 @@ function tick() {
         else if (cas.mode === 'rhythm') { DirectorSystem.update(rhythm.clock); checkRhythmEnd(cas); }
         else if (cas.mode === 'endless') updateEndlessDirector();
         if (levelFrames % 60 === 0) {
-            const sc = WORKSHOP.data.scaling || { hpDiv: 100, hpPow: 1.2, hpMul: 0.4 };
-            levelHpMultiplier = 1 + Math.pow(gameTimeSeconds / sc.hpDiv, sc.hpPow) * sc.hpMul;
+            const sc = WORKSHOP.data.scaling || { hpDiv: 100, hpPow: 1.2, hpMul: 0.4 }, dc = DIFF_CONFIG[currentDifficulty];
+            levelHpMultiplier = Math.min(dc.hpCap || 9, 1 + Math.pow(gameTimeSeconds / sc.hpDiv, sc.hpPow) * sc.hpMul) * (1 + (cas.levelHpBoost || 0));
             if (shopInflation > 0) shopInflation = Math.max(0, shopInflation - WORKSHOP.data.economy.cooling_rate);
             Tutorial.tick();
         }
@@ -852,7 +921,7 @@ function tick() {
     // —— 技能计时 ——
     if (player.skillActiveTimer > 0) {
         if (--player.skillActiveTimer === 0) {
-            player.skillCdTimer = Math.round(600 * (1 - Math.min(0.45, (player.upgrades.skill_cd || 0) * 0.15)));
+            player.skillCdTimer = Math.round(600 * (1 - Math.min(0.5, (player.upgrades.skill_cd || 0) * 0.10)));
             sfx('skillEnd');
         }
     } else if (player.skillCdTimer > 0) player.skillCdTimer--;
@@ -874,7 +943,7 @@ function tick() {
 
 function updateWorld(active) {
     const alive = player && (player.hp > 0 || player.demo) && endingState !== 'playerDead';
-    if (active && alive) { player.update(); syncWingmen(); for (const w of wingmen) w.update(); }
+    if (active && alive) { player.update(); Arsenal.update(); }
     for (const b of bullets) b.update();
     for (const e of enemies) if (e.active) e.update();
     for (const b of enemyBullets) b.update();
@@ -897,7 +966,7 @@ function updateWorld(active) {
 // 子弹 → 敌机
 function collide() {
     if (!player) return;
-    const aoeLv = player.upgrades.aoe || 0, burnLv = player.upgrades.afterburn || 0;
+    const aoeLv = player.eq('aoe'), burnLv = player.eq('afterburn');
     for (const b of bullets) {
         if (!b.active) continue;
         for (const e of enemies) {
@@ -907,9 +976,11 @@ function collide() {
             const crit = Math.random() < b.critRate;
             const dmg = crit ? b.damage * b.critDamage : b.damage;
             b.hitEnemies.add(e);
-            e.takeDamage(dmg, true, crit, 'normal');
-            if (aoeLv > 0) triggerAOE(b.x, b.y);
-            if (burnLv > 0 && Math.random() < burnLv * 0.25 * 0.35) {
+            e.takeDamage(dmg, true, crit, b.dmgType || 'normal');
+            if (b.isP2) { b.active = false; triggerP2Explosion(b.x, b.y, b.damage); break; }
+            const proc = !b.isRFA && b.color !== 'wing';   // 副武器 / 浮游炮子弹不触发爆裂与余烬
+            if (proc && aoeLv > 0) triggerAOE(b.x, b.y);
+            if (proc && burnLv > 0 && Math.random() < burnLv * 0.25 * 0.35) {
                 let n = 0; for (const f of effects) if (f instanceof BurnZone) n++;
                 if (n < 6) effects.push(new BurnZone(b.x, b.y, player.getStat('damage') * 0.3, 26));
             }
@@ -937,7 +1008,6 @@ function startEnding(type) {
         createExplosion(player.x, player.y, '#ffd23f', 30, 'big');
         triggerShake(20, 30); flashScreen('255,255,255', 0.7); hitStop(12);
         sfx('explodeL'); AudioSystem.setMuffle(true);
-        wingmen.length = 0;
     } else if (type === 'bossDead') {
         endingTimer = 230; endingVictory = true;
         enemyBullets.length = 0;
@@ -987,13 +1057,15 @@ function render() {
         if (hitStopFrames <= 0) shakeTimer--;
     }
     for (const it of items) it.draw(g);
+    const showArms = player && endingState !== 'playerDead' && (player.hp > 0 || player.demo) && gameState !== 'RESULTS';
+    if (showArms) Arsenal.drawUnder(g);
     for (const e of enemies) e.draw(g);
     g.globalCompositeOperation = 'lighter';
     for (const b of bullets) b.drawGlow(g);
     g.globalCompositeOperation = 'source-over';
     for (const b of bullets) b.draw(g);
     const showPlayer = player && endingState !== 'playerDead' && (player.hp > 0 || player.demo);
-    if (showPlayer) { for (const w of wingmen) w.draw(g); player.draw(g); }
+    if (showPlayer) { Arsenal.draw(g); player.draw(g); }
     g.globalCompositeOperation = 'lighter';
     for (const b of enemyBullets) b.drawGlow(g);
     for (const p of particles) p.draw(g);
@@ -1011,6 +1083,9 @@ function render() {
         if (va > 0.01) { g.globalAlpha = Math.min(1, va); g.drawImage(Background.vignette, 0, 0, W, height); g.globalAlpha = 1; }
         if (gameState === 'PLAYING') damageVignette *= 0.9;
     }
+    // PNAM-1 核爆：画面短暂褪为黑白
+    const bw = nuclearBW > 0 && !isAttract && config.flash ? Math.min(1, nuclearBW / 20) : 0;
+    if (bw !== lastBW) { canvas.style.filter = bw > 0 ? `grayscale(${bw.toFixed(2)}) contrast(${(1 + bw * 0.3).toFixed(2)})` : ''; lastBW = bw; }
     if (flashAlpha > 0.01) {
         g.fillStyle = `rgba(${flashColor},${flashAlpha})`; g.fillRect(0, 0, W, height);
         if (gameState === 'PLAYING' || gameState === 'RESULTS') flashAlpha *= 0.86;
@@ -1044,7 +1119,8 @@ function currentWaveInfo() {
 
 // ═════════════════════ 流程 ═════════════════════
 function resetWorld() {
-    bullets = []; enemyBullets = []; enemies = []; particles = []; items = []; floatingTexts = []; effects = []; wingmen = []; pendingFX = [];
+    bullets = []; enemyBullets = []; enemies = []; particles = []; items = []; floatingTexts = []; effects = []; pendingFX = [];
+    nuclearBW = 0; Arsenal.reset(null);
     score = 0; comboCount = 0; comboTimer = 0; frameCount = frameCount || 0; levelFrames = 0; gameTimeSeconds = 0;
     endingState = 'none'; endingTimer = 0; shakeTimer = 0; hitStopFrames = 0; flashAlpha = 0; damageVignette = 0;
     isBossSpawned = false; bossRef = null; specialKamikazeMisses = 0; levelHpMultiplier = 1;
@@ -1053,18 +1129,95 @@ function resetWorld() {
     wasSkillFull = false;
 }
 
-function startGame(levelId) {
+// ═════════════════════ 机库 / 挂载 / 存档点 ═════════════════════
+let lastRun = { ship: 'rt1', loadout: null };
+function loadoutPrefs() { return Store.get('pxrog.loadout', {}) || {}; }
+// 某机体的挂载：优先读取玩家上次的选择，缺失或失效的挂点回落到默认
+function loadoutFor(shipId) {
+    const ship = SHIPS[shipId] || SHIPS.rt1, def = ship.defaults || {}, pref = loadoutPrefs()[shipId] || {};
+    const pickW = (arr, i) => (arr && WINGMAN_TYPES[arr[i]]) ? arr[i] : null;
+    const pickS = (arr, i) => (arr && SUBWEAPON_TYPES[arr[i]]) ? arr[i] : null;
+    return {
+        primary: PRIMARY_TYPES[pref.primary] ? pref.primary : (def.primary || 'none'),
+        wingman: (ship.wingmanGroups || []).map((_, i) => pickW(pref.wingman, i) || pickW(def.wingman, i) || 'as1'),
+        subweapon: (ship.subweaponGroups || []).map((_, i) => pickS(pref.subweapon, i) || pickS(def.subweapon, i) || 'rfa')
+    };
+}
+function saveLoadoutPref(shipId, lo) { const all = loadoutPrefs(); all[shipId] = lo; Store.set('pxrog.loadout', all); Store.set('pxrog.ship', shipId); }
+function applyLoadout(p, lo) {
+    p.loadout = { primary: lo.primary === 'proto2' ? 'proto2' : 'none', wingman: lo.wingman.slice(), subweapon: lo.subweapon.slice() };
+    const e = p.equipment.proto2;
+    if (e && p.loadout.primary === 'proto2') { e.owned = true; e.level = 1; e.equipped = true; e.canUnequip = false; }
+}
+
+// 存档点：战役进入休整期时自动保存，阵亡后可从最近的休整期继续
+function ckptKey(level) { return 'pxrog.ckpt.' + level; }
+function getCheckpoint(level) { const c = Store.get(ckptKey(level), null); return c && c.v === 6 && SHIPS[c.ship] ? c : null; }
+function clearCheckpoint(level) { try { localStorage.removeItem(ckptKey(level)); } catch (e) {} }
+function saveCheckpoint() {
+    if (!player || isAttract || currentLevel === 'debug') return;
+    const cas = getCassette();
+    if (cas.mode !== 'campaign' || !cas.state) return;
+    const eq = {};
+    for (const id in player.equipment) { const e = player.equipment[id]; if (e.owned) eq[id] = { level: e.level, equipped: e.equipped }; }
+    Store.set(ckptKey(currentLevel), {
+        v: 6, level: currentLevel, diff: currentDifficulty, ship: player.shipId, loadout: player.loadout,
+        wave: cas.state.currentWave, frames: levelFrames, score, stats, shopInflation, at: Date.now(),
+        p: { hp: player.hp, pt: player.pt, armor: player.armor, upgrades: player.upgrades, tech: player.tech, equipment: eq, skillEnergy: player.skillEnergy }
+    });
+}
+function restoreCheckpoint(ck) {
+    const cas = getCassette(), p = ck.p;
+    Object.assign(player.upgrades, p.upgrades || {});
+    Object.assign(player.tech, p.tech || {});
+    for (const id in p.equipment || {}) { const e = player.equipment[id]; if (e) { e.owned = true; e.level = p.equipment[id].level; e.equipped = p.equipment[id].equipped; } }
+    player.hp = Math.min(player.maxHp, p.hp); player.pt = p.pt; player.armor = p.armor || 0; player.skillEnergy = p.skillEnergy || 0;
+    score = ck.score || 0; levelFrames = ck.frames || 0; gameTimeSeconds = Math.floor(levelFrames / 60);
+    shopInflation = ck.shopInflation || 0;
+    stats = Object.assign(newStats(), ck.stats || {});
+    cas.state.currentWave = ck.wave;
+}
+
+// 选择模式：战役 / 无尽进入机库；霓虹幻灭使用固定机体
+function openMode(levelId) {
+    if (gameState !== 'TITLE') return;
+    const cas = WORKSHOP.cassettes[levelId];
+    if (!cas) return;
+    sfx('click');
+    if (cas.mode === 'rhythm') { startGame(levelId); return; }
+    UI.openHangar(levelId);
+}
+function launchFromHangar() {
+    const h = UI.hangar;
+    if (!h || gameState !== 'TITLE') return;
+    saveLoadoutPref(h.ship, h.loadout);
+    startGame(h.level, { ship: h.ship, loadout: h.loadout });
+}
+function resumeCheckpoint(level) {
+    const ck = getCheckpoint(level);
+    if (!ck) { sfx('deny'); return; }
+    startGame(level, { checkpoint: ck });
+}
+
+function startGame(levelId, opts) {
     if (gameState === 'BOOT') return;
-    if (currentDifficulty === 3 && unlockedDifficulty < 2) currentDifficulty = 2;
+    opts = opts || {};
     currentLevel = WORKSHOP.cassettes[levelId] ? levelId : 'sector1';
     isAttract = false;
     rebuildPools(); initSprites();
     resetWorld();
-    const cas = getCassette();
+    const cas = getCassette(), ck = opts.checkpoint || null;
+    if (ck) currentDifficulty = ck.diff;
     levelOverrides = cas.overrides || {};
-    player = new Player();
+    const rhythmMode = cas.mode === 'rhythm';
+    const shipId = rhythmMode ? 'rt1' : (ck ? ck.ship : (SHIPS[opts.ship] ? opts.ship : 'rt1'));
+    player = new Player(false, shipId);
+    if (!rhythmMode) applyLoadout(player, ck ? ck.loadout : (opts.loadout || loadoutFor(shipId)));
+    lastRun = { ship: shipId, loadout: rhythmMode ? null : JSON.parse(JSON.stringify(player.loadout)) };
     if (cas.startPT) player.pt = cas.startPT;
-    if (cas.state) { cas.state.currentWave = 0; cas.state.waveTimer = 0; }
+    if (cas.state) Object.assign(cas.state, { currentWave: 0, waveTimer: 0, spawned: 0, lastSpawn: 0, timerDone: false, waitFrames: 0, announced: false });
+    if (ck && cas.state) restoreCheckpoint(ck);
+    Arsenal.reset(player);
     DirectorSystem.load(cas.choreography);
     if (cas.mode === 'endless') director = { points: 0, state: 'BUILDUP', stateTimer: 0, score: 1, healType: null, bossTier: 0, nextBoss: cas.director.bossEvery };
     generateShopItems();
@@ -1088,9 +1241,10 @@ function startGame(levelId) {
     gameState = 'PLAYING';
     Tutorial.onStart();
     if (cas.mode === 'endless') setTimeout(() => { if (gameState === 'PLAYING') UI.waveBanner({ name: cas.short, en: currentLevel === 'debug' ? 'SANDBOX · G 召唤 BOSS · N 加算力 · X 清屏' : 'ENDLESS · SURVIVE', color: '#b45cff', isToast: true, kicker: 'DIRECTOR ONLINE' }); }, 500);
+    if (ck) setTimeout(() => { if (gameState === 'PLAYING') showSystemMessage('>> 已从存档点恢复：休整期', '#3dff8a'); }, 400);
 }
 
-function restartGame() { startGame(currentLevel); }
+function restartGame() { startGame(currentLevel, { ship: lastRun.ship, loadout: lastRun.loadout }); }
 
 function quitToTitle() {
     gameState = 'TITLE';
@@ -1143,7 +1297,6 @@ function toggleTerminal() {
 }
 
 function selectDifficulty(i) {
-    if (i === 3 && unlockedDifficulty < 2) { sfx('deny'); UI.el.diffDesc.textContent = '以「老手」或更高难度通关任一关卡后解锁「深渊」。'; UI.el.diffDesc.classList.add('abyss'); return; }
     currentDifficulty = i; Store.set('pxrog.diff', i);
     sfx('click'); UI.refreshTitle();
 }
@@ -1157,7 +1310,7 @@ function computeRank(victory) {
     const killRate = stats.kills / Math.max(1, stats.spawned);
     let v = killRate * 100 + (victory ? 25 : -10);
     if (cas.mode === 'rhythm') v += (stats.perfects / Math.max(1, stats.rams)) * 25 - stats.leaks * 1.5;
-    else v -= stats.hits * 2.5;
+    else v -= (stats.hits - stats.armorHits) * 2.5 + stats.armorHits;   // 护甲完全吸收的受击减轻扣分
     return v >= 95 ? 'S' : v >= 80 ? 'A' : v >= 65 ? 'B' : v >= 50 ? 'C' : 'D';
 }
 
@@ -1175,10 +1328,7 @@ function finishRun(victory) {
     const isRecord = currentLevel !== 'debug' && (!prev || score > prev.score);
     if (isRecord) { bestRecords[key] = { score, rank, time: Math.round(levelFrames / 60) }; Store.set('pxrog.best', bestRecords); }
     let unlock = '';
-    if (victory && currentDifficulty >= 1 && unlockedDifficulty < 2 && currentLevel !== 'debug') {
-        unlockedDifficulty = 2; Store.set('pixelRogueUnlockedDiff', 2);
-        unlock = '解锁新难度：「深渊 ABYSS」—— 残血开局，物价上浮。';
-    }
+    if (victory) clearCheckpoint(currentLevel);
     const abyss = victory && currentDifficulty === 3 && currentLevel !== 'debug';
     if (abyss && !abyssCleared) { abyssCleared = true; Store.set('pixelRogueAbyssCleared', true); unlock = '[DATABASE UNLOCKED] 你征服了深渊。'; }
     const t = levelFrames / 60;
@@ -1189,13 +1339,25 @@ function finishRun(victory) {
         ['获得算力', `${stats.ptEarned.toFixed(1)} PT`, 'gold'],
         ['交易次数', `${stats.purchases}`, '']
     ];
+    // 武装战报：只列出本局实际出现过的数据
+    const arms = [];
+    if (stats.armsFired) arms.push(['手动武装', `${stats.armsFired} 次`, 'orange']);
+    if (stats.intercepts) arms.push(['拦截敌弹', `${stats.intercepts}`, 'cyan']);
+    if (stats.nukes) arms.push(['核打击', `${stats.nukes}`, 'gold']);
+    if (stats.grazes) arms.push(['擦弹', `${stats.grazes}`, 'violet']);
+    if (stats.mended >= 1) arms.push(['僚机修复', `${Math.round(stats.mended)}`, 'green']);
+    if (stats.armorAbsorbed >= 1) arms.push(['护甲承伤', `${Math.round(stats.armorAbsorbed)}`, 'gold']);
+    if (stats.crystals) arms.push(['紫晶', `${stats.crystals}`, 'violet']);
+    rows.push(...arms.slice(0, 3));
     if (cas.mode === 'rhythm') rows.splice(2, 0, ['PERFECT 撞击', `${stats.perfects} / ${stats.rams}`, 'gold'], ['漏怪', `${stats.leaks}`, 'red']);
     else rows.splice(2, 0, ['受击次数', `${stats.hits}`, stats.hits ? 'red' : 'green']);
     let title, kicker;
     if (cas.mode === 'endless') { title = '信号消逝'; kicker = `SURVIVED ${fmtTime(t)}`; }
     else if (victory) { title = abyss ? '深渊征服者' : (cas.mode === 'rhythm' ? '演出完成' : '任务完成'); kicker = abyss ? 'ABYSS CLEARED' : (cas.mode === 'rhythm' ? 'SHOW COMPLETE' : 'MISSION COMPLETE'); }
     else { title = cas.mode === 'rhythm' ? '同步率归零' : '信号丢失'; kicker = 'SIGNAL LOST'; }
-    UI.showResults({ victory: victory || cas.mode === 'endless', abyss, title, kicker, stage: `${cas.name} · ${d.name}`, rank, score, isRecord, stats: rows, unlock });
+    const ship = player ? player.ship : SHIPS.rt1;
+    UI.showResults({ victory: victory || cas.mode === 'endless', abyss, title, kicker, stage: `${cas.name} · ${d.name}`, ship: cas.mode === 'rhythm' ? null : ship, rank, score, isRecord, stats: rows, unlock,
+        canResume: !victory && cas.mode === 'campaign' && !!getCheckpoint(currentLevel) });
     AudioSystem.setMuffle(true);
 }
 
@@ -1221,7 +1383,7 @@ const Tutorial = {
         if (!player || tutorial.ptHint || getCassette().mode === 'rhythm' || currentLevel === 'debug') return;
         if (player.pt >= 3 && canAffordSomething()) {
             tutorial.ptHint = true; saveTutorial();
-            UI.hint(`算力充足！打开<b>战术终端</b>${isTouchDevice ? '（左下角）' : '（E 键）'}购买模块`, 5500);
+            UI.hint(`算力充足！打开<b>战术终端</b>${isTouchDevice ? '（左下角）' : '（E 键）'}<br>${shopLocked() ? '升级<b>科技树</b> · 黑市在休整期开放' : '购买模块或升级<b>科技树</b>'}`, 5500);
         }
     }
 };
@@ -1274,7 +1436,6 @@ function loadPersistence() {
     tutorial = Store.get('pxrog.tutorial', {}) || {};
     currentDifficulty = Store.get('pxrog.diff', 1);
     if (!(currentDifficulty >= 0 && currentDifficulty <= 3)) currentDifficulty = 1;
-    if (currentDifficulty === 3 && unlockedDifficulty < 2) currentDifficulty = 2;
     const mod = Store.get('pxrog.workshop', null);
     if (mod) { try { WORKSHOP.data = deepMerge(JSON.parse(WORKSHOP_DEFAULT), mod); rebuildPools(); workshopModded = true; } catch (e) { resetWorkshop(); } }
 }

@@ -10,11 +10,31 @@ const fmtTime = sec => `${pad2(Math.floor(Math.max(0, sec) / 60))}:${pad2(Math.f
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const icon = (id, size = 2) => `<img src="${iconURL(id, size)}" alt="">`;
 
-const TECH_META = {
-    fireRate: { name: '射击频率', en: 'FIRE RATE', icon: 'burst_core', fmt: v => `+${Math.round(v * 100)}%` },
-    damage:   { name: '基础火力', en: 'BASE DAMAGE', icon: 'high_explosive', fmt: v => `+${v}` },
-    maxHp:    { name: '装甲韧性', en: 'ARMOR', icon: 'hp_max', fmt: v => `+${v}` }
-};
+const sec1 = f => `${(f / 60).toFixed(f % 60 ? 1 : 0)}s`;
+// 武装类型查询（僚机 / 副武器 / 主炮）
+function armsType(kind, id) { return kind === 'wingman' ? WINGMAN_TYPES[id] : (kind === 'primary' ? PRIMARY_TYPES[id] : SUBWEAPON_TYPES[id]); }
+// 武装规格（机库与终端共用，数值实时读取工坊数据）
+function armsSpecs(id) {
+    const A = WORKSHOP.data.arsenal, a = A[id] || {};
+    const manual = a.cost !== undefined ? [['消耗', `${a.cost} PT`], ['冷却', sec1(a.cd)]] : [];
+    switch (id) {
+        case 'as1': return [['俯冲', a.dmg[0]], ['溅射', a.splash[0]], ['周期', sec1(a.swoopCD[0])]];
+        case 'ds1': return [['拦截间隔', sec1(a.interval)], ['击落', '敌弹 / 自爆机']];
+        case 'gt2': return [['伤害', `主炮 ×${a.dmgMul}`], ['射速', `主炮 ×${(1 / a.rateMul).toFixed(2)}`], ['继承', '暴击 / 追踪']];
+        case 'mr5': return [['脱战', sec1(a.safeDelay)], ['修复', `${a.heal} / ${sec1(a.interval)}`], ['拾取', `+${a.magnet}`]];
+        case 'pnam': return [...manual, ['核爆', a.nukeDmg], ['外圈', a.outerDmg]];
+        case 'sh3': return [...manual, ['持续', sec1(a.life)], ['诱饵耐久', a.hp]];
+        case 'rfa': return [['射速', `${(60 / a.interval).toFixed(1)} 发/秒`], ['单发', a.dmg]];
+        case 'ts7': return [['放电', sec1(a.interval)], ['伤害', a.dmg], ['跳跃', `${a.jumps} 次`], ['射程', a.range]];
+        case 'avenger': return [...manual, ['命中', a.dmg], ['溅射', a.splash]];
+        case 'asr': return [...manual, ['齐射', `${(a.fan || [0, 0, 0, 0]).length} × ${a.dmg}`], ['清弹', '爆炸范围']];
+        case 'rg2': return [...manual, ['贯穿', a.dmg], ['清弹', '整条弹道']];
+        case 'gw9': return [...manual, ['持续', sec1(a.life)], ['坍缩', a.implode]];
+        case 'none': return [['插槽', '0'], ['弹道', '直射']];
+        case 'proto2': return [['插槽', '2'], ['射程', '40% 屏高'], ['爆炸', '75% 伤害']];
+    }
+    return [];
+}
 
 const UI = {
     el: {}, current: null, termTab: 'shop', settingsFrom: null, setTab: 'control',
@@ -27,7 +47,8 @@ const UI = {
             'banner', 'bn-idx', 'bn-name', 'bn-en', 'bn-sub', 'warning', 'wr-name', 'wr-en', 'sysmsg', 'hint', 'hint-text', 'debug-hud',
             'boot-log', 'boot-bar', 'boot-start', 'diff-desc', 'mod-tag', 'title-hint', 'pause-stats', 'term-body', 'term-pt', 'heat-bar', 'heat-val', 'term-tip',
             'results', 'res-kicker', 'res-title', 'res-stage', 'res-rank', 'res-score', 'res-record', 'res-stats', 'res-unlock',
-            'ws-text', 'ws-status', 'crt', 'panel-l', 'panel-r', 'sp-hi', 'sp-score', 'sp-stage', 'sp-wave', 'sp-wave-label', 'sp-diff', 'sp-build', 'sp-stats'];
+            'ws-text', 'ws-status', 'crt', 'panel-l', 'panel-r', 'sp-hi', 'sp-score', 'sp-stage', 'sp-wave', 'sp-wave-label', 'sp-diff', 'sp-build', 'sp-stats',
+            'hud-ar', 'hud-ar-fill', 'hud-ar-num', 'hud-arms', 'hg-mission', 'hg-ships', 'hg-body', 'hg-preview', 'hg-info', 'hg-desc', 'hg-slots', 'hg-tray', 'hg-ckpt', 'hg-launch', 'res-ckpt'];
         ids.forEach(id => { this.el[id.replace(/-([a-z])/g, (m, c) => c.toUpperCase())] = document.getElementById(id); });
         this.screens = {};
         $$('.screen').forEach(s => { this.screens[s.id.replace('scr-', '')] = s; });
@@ -37,10 +58,13 @@ const UI = {
 
         // —— 按钮委托 ——
         document.addEventListener('click', e => {
-            const t = e.target.closest('[data-action],[data-diff],[data-level],[data-tab],[data-stab],[data-toggle],.seg[data-setting] button');
+            const t = e.target.closest('[data-action],[data-diff],[data-level],[data-tab],[data-stab],[data-toggle],.seg[data-setting] button,[data-ship],[data-slot],[data-pick]');
             if (!t || t.closest('.hud')) return;
             if (t.dataset.diff !== undefined) { selectDifficulty(+t.dataset.diff); return; }
-            if (t.dataset.level) { sfx('click'); startGame(t.dataset.level); return; }
+            if (t.dataset.level) { openMode(t.dataset.level); return; }
+            if (t.dataset.ship) { this.setHangarShip(t.dataset.ship); return; }
+            if (t.dataset.slot) { this.hangarSlot(t.dataset.slot); return; }
+            if (t.dataset.pick) { this.hangarPick(t.dataset.pick); return; }
             if (t.dataset.tab) { sfx('click'); this.termTab = t.dataset.tab; this.renderTerminal(); return; }
             if (t.dataset.stab) { sfx('click'); this.setTab = t.dataset.stab; this.syncSettings(); return; }
             if (t.dataset.toggle) { config[t.dataset.toggle] = !config[t.dataset.toggle]; sfx('click'); saveSettings(); applySettings(); this.syncSettings(); return; }
@@ -78,6 +102,14 @@ const UI = {
         });
         this.el.wsText.addEventListener('keydown', e => e.stopPropagation());
         this.el.crt.classList.toggle('off', !config.crt);
+        // 手动武装按钮：pointerdown 立即发射，不打断拖动操控
+        this.el.hudArms.addEventListener('pointerdown', e => {
+            const b = e.target.closest('[data-arm]'); if (!b) return;
+            e.preventDefault(); e.stopPropagation(); Arsenal.fire(+b.dataset.arm);
+        });
+        EventBus.on('ARSENAL_CHANGED', () => this.buildArms());
+        EventBus.on('ARMS_DENY', d => { const b = this._arms && this._arms[d.key - 1]; if (b) { b.classList.remove('deny'); void b.offsetWidth; b.classList.add('deny'); } if (d.reason === 'pt') uiOffsets.pt.x += 6; });
+        EventBus.on('ARMS_FIRED', d => { const b = this._arms && this._arms[d.key - 1]; if (b) { b.classList.remove('fired'); void b.offsetWidth; b.classList.add('fired'); } });
     },
 
     disarm(t) { clearTimeout(t._armT); t.classList.remove('armed'); if (t.dataset.label) t.textContent = t.dataset.label; },
@@ -97,7 +129,10 @@ const UI = {
             case 'ws-apply': this.applyWorkshop(); break;
             case 'ws-reset': resetWorkshop(); this.el.wsText.value = JSON.stringify(WORKSHOP.data, null, 2); this.wsStatus('已恢复默认数据', 'ok'); sfx('refresh'); break;
             case 'ws-back': sfx('click'); this.show('title'); break;
-            case 'debug': sfx('click'); startGame('debug'); break;
+            case 'debug': sfx('click'); startGame('debug', { ship: Store.get('pxrog.ship', 'rt1'), loadout: loadoutFor(Store.get('pxrog.ship', 'rt1')) }); break;
+            case 'hangar-back': sfx('click'); this.show('title'); break;
+            case 'launch': launchFromHangar(); break;
+            case 'resume-ckpt': sfx('click'); resumeCheckpoint(this.current === 'hangar' && this.hangar ? this.hangar.level : currentLevel); break;
         }
     },
 
@@ -125,7 +160,6 @@ const UI = {
         $$('.diff').forEach(b => {
             const i = +b.dataset.diff;
             b.classList.toggle('sel', i === currentDifficulty);
-            b.classList.toggle('locked', i === 3 && unlockedDifficulty < 2);
             b.setAttribute('aria-pressed', i === currentDifficulty);
         });
         const d = DIFF_CONFIG[currentDifficulty];
@@ -135,12 +169,17 @@ const UI = {
             const rec = bestRecords[`${n.dataset.best}@${currentDifficulty}`];
             n.innerHTML = rec ? `${rec.score}<span class="r">${rec.rank}</span>` : '--';
         });
+        $$('[data-ckpt]').forEach(n => {
+            const ck = getCheckpoint(n.dataset.ckpt);
+            n.classList.toggle('off', !ck);
+            if (ck) n.textContent = `存档 W${pad2(waveInfo(WORKSHOP.cassettes[ck.level], ck.wave).index)}`;
+        });
         this.el.modTag.classList.toggle('off', !workshopModded);
         this.el.titleHint.textContent = isTouchDevice ? 'TAP A MISSION' : 'SELECT A MISSION · ENTER';
         if (abyssCleared) this.el.titleHint.textContent = 'ABYSS CLEARED · 传说中的王牌';
     },
     titleNav(dy, dx) {
-        if (dx) { let d = currentDifficulty + dx; if (d === 3 && unlockedDifficulty < 2) d = dx > 0 ? 2 : 2; selectDifficulty(Math.max(0, Math.min(3, d))); return; }
+        if (dx) { selectDifficulty(Math.max(0, Math.min(3, currentDifficulty + dx))); return; }
         const cards = $$('.mode-card');
         let i = cards.indexOf(document.activeElement);
         i = i < 0 ? 0 : (i + dy + cards.length) % cards.length;
@@ -164,6 +203,16 @@ const UI = {
         this.cls(E.hudHp, 'hp', 'low', k < 0.3); this.cls(E.hudHp, 'hp', 'mid', k >= 0.3 && k < 0.6); this.cls(E.hudHp, 'hp', 'sync', rhythmMode && k >= 0.3);
         this.set(E.hudPtVal, 'pt', player.pt.toFixed(1));
         this.set(E.hudScore, 'sc', pad(score));
+        // 护甲
+        const ar = Math.max(0, player.armor), showAr = ar > 0.5 || (player.ship.startArmor || 0) > 0;
+        this.cls(E.hudAr, 'ar', 'off', !showAr || rhythmMode);
+        if (showAr) {
+            this.set(E.hudArNum, 'arn', `${Math.ceil(ar)}`);
+            this.style(E.hudArFill, 'arf', 'transform', `scaleX(${(ar / player.maxArmor).toFixed(3)})`);
+            if (this._lastAr !== undefined && ar < this._lastAr - 0.5) { E.hudAr.classList.remove('hit'); void E.hudAr.offsetWidth; E.hudAr.classList.add('hit'); }
+        }
+        this._lastAr = ar;
+        this.updateArms();
 
         // 连击
         const showCombo = comboCount >= 3;
@@ -182,8 +231,8 @@ const UI = {
         if (bossOn) {
             const bk = Math.max(0, bossRef.hp / bossRef.maxHp).toFixed(3);
             this.style(E.bossFill, 'bf', 'transform', `scaleX(${bk})`); this.style(E.bossGhost, 'bg', 'transform', `scaleX(${bk})`);
-            this.set(E.bossPhase, 'bp', bossRef.phase === 2 ? 'PHASE 2 · 狂暴' : 'PHASE 1');
-            this.cls(E.bossBar, 'bb', 'p2', bossRef.phase === 2);
+            this.set(E.bossPhase, 'bp', ['PHASE 1', 'PHASE 2 · 破甲', 'PHASE 3 · 狂暴', 'PHASE 4 · 过载'][Math.min(4, bossRef.phase) - 1]);
+            this.cls(E.bossBar, 'bb', 'p2', bossRef.phase >= 3);
         } else {
             const w = currentWaveInfo();
             this.set(E.hudWaveIdx, 'wi', w.idx); this.set(E.hudWaveName, 'wn', w.name);
@@ -200,13 +249,43 @@ const UI = {
         this.style(E.skillFill, 'skf', 'transform', `scaleY(${fill.toFixed(3)})`);
         this.set(E.skillLbl, 'skl', active ? `${Math.ceil(player.skillActiveTimer / 60)}s` : (cool ? `${Math.ceil(player.skillCdTimer / 60)}s` : (ready ? 'READY' : '超载')));
 
-        if (frameCount % 15 === 0) this.cls(E.btnTerminal, 'tm', 'afford', canAffordSomething());
+        if (frameCount % 15 === 0) {
+            this.cls(E.btnTerminal, 'tm', 'afford', canAffordSomething());
+            this.cls(E.btnTerminal, 'tm', 'shop', getCassette().mode === 'campaign' && !shopLocked());
+        }
 
         // 弹性 HUD
         applyElastic(uiOffsets.hp, E.hudHp); applyElastic(uiOffsets.pt, E.hudPt); applyElastic(uiOffsets.skill, sb);
     },
 
     bumpPT() { const n = this.el.hudPt; n.classList.remove('bump'); void n.offsetWidth; n.classList.add('bump'); },
+    pulseTerminal() { const n = this.el.btnTerminal; n.classList.remove('shake'); void n.offsetWidth; n.classList.add('shake'); },
+
+    // ═════════ 手动武装按钮 ═════════
+    buildArms() {
+        const box = this.el.hudArms;
+        box.innerHTML = Arsenal.manual.map(g => {
+            const T = armsType(g.kind, g.type), def = WORKSHOP.data.arsenal[g.type] || {};
+            return `<button class="arm" data-arm="${g.key}" style="--ac:${T.color}" aria-label="${esc(T.name)}">${icon(g.type)}<i class="arm-cd"></i><span class="arm-t"></span>`
+                + `<b class="arm-cost">${def.cost}</b>${g.size > 1 ? `<em class="arm-n">×${g.size}</em>` : ''}<kbd class="khint">${g.key}</kbd></button>`;
+        }).join('');
+        this._arms = $$('.arm', box);
+        this._armState = [];
+    },
+    updateArms() {
+        if (!this._arms) return;
+        Arsenal.manual.forEach((g, i) => {
+            const b = this._arms[i]; if (!b) return;
+            const def = WORKSHOP.data.arsenal[g.type] || {}, cool = g.cd > 0, nopt = !cool && player.pt + 1e-6 < def.cost;
+            const st = (this._armState[i] = this._armState[i] || {});
+            const k = cool ? (g.cd / Math.max(1, g.cdMax)).toFixed(2) : '0';
+            if (st.k !== k) { st.k = k; b.children[1].style.transform = `scaleY(${k})`; }
+            const t = cool ? `${Math.ceil(g.cd / 60)}` : '';
+            if (st.t !== t) { st.t = t; b.children[2].textContent = t; }
+            const cls = cool ? 'cool' : (nopt ? 'nopt' : 'ready');
+            if (st.c !== cls) { b.classList.remove('cool', 'nopt', 'ready'); b.classList.add(cls); st.c = cls; }
+        });
+    },
     shakeSkill() { const n = this.el.btnSkill; n.classList.remove('shake'); void n.offsetWidth; n.classList.add('shake'); },
 
     // ═════════ 播报 ═════════
@@ -243,11 +322,189 @@ const UI = {
     },
     clearHint() { clearTimeout(this._hintTimer); this.el.hint.classList.add('off'); },
 
+    // ═════════ 机库 ═════════
+    hangar: null, _pv: null,
+    openHangar(level) {
+        const last = Store.get('pxrog.ship', 'rt1');
+        const ship = SHIPS[last] ? last : 'rt1';
+        this.hangar = { level, ship, loadout: loadoutFor(ship), slot: null };
+        this.renderHangar();
+        this.show('hangar');
+        this.el.hgBody.scrollTop = 0;
+        this.startPreview();
+        if (!isTouchDevice) this.el.hgLaunch.focus({ preventScroll: true });
+    },
+    hangarShip(d) {
+        if (!this.hangar) return;
+        const i = SHIP_ORDER.indexOf(this.hangar.ship);
+        this.setHangarShip(SHIP_ORDER[(i + d + SHIP_ORDER.length) % SHIP_ORDER.length]);
+    },
+    setHangarShip(id) {
+        const h = this.hangar;
+        if (!h || !SHIPS[id] || h.ship === id) return;
+        sfx('equip');
+        h.ship = id; h.loadout = loadoutFor(id); h.slot = null;
+        if (this._pv) this._pv.swap = 1;
+        this.renderHangar();
+    },
+    hangarSlot(key) {
+        const h = this.hangar; if (!h) return;
+        sfx('click');
+        h.slot = h.slot === key ? null : key;
+        this.renderHangar();
+        if (h.slot) requestAnimationFrame(() => { const t = this.el.hgTray; if (t.scrollIntoView) t.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
+    },
+    hangarPick(id) {
+        const h = this.hangar; if (!h || !h.slot) return;
+        const [kind, gi] = h.slot.split(':');
+        if (kind === 'primary') h.loadout.primary = id;
+        else if (kind === 'sub') h.loadout.subweapon[+gi] = id;
+        else h.loadout.wingman[+gi] = id;
+        sfx('equip');
+        this.renderHangar();
+    },
+    shipSprite(id) {
+        this._shipURL = this._shipURL || {};
+        if (!this._shipURL[id]) this._shipURL[id] = sprites['ship_' + id].toDataURL();
+        return this._shipURL[id];
+    },
+    // 机体六维（相对最强机体归一化，用于分段条）
+    shipBars(ship) {
+        const sum = a => (a || []).reduce((x, y) => x + y, 0);
+        return [
+            ['耐久', (ship.hp + (ship.startArmor || 0) * 0.5) / 175],
+            ['机动', ship.speed / 1.25],
+            ['主炮', (ship.shootSlots || 1) * 12 * (ship.dmgMul || 1) * 60 / ship.fireRate / 72],
+            ['挂点', (sum(ship.wingmanGroups) + sum(ship.subweaponGroups)) / 7],
+            ['插槽', (ship.initSlots || 3) / 5]
+        ];
+    },
+    renderHangar() {
+        const h = this.hangar; if (!h) return;
+        const ship = SHIPS[h.ship], cas = WORKSHOP.cassettes[h.level];
+        this.el.hgMission.textContent = `${cas.short} · ${DIFF_CONFIG[currentDifficulty].name}`;
+        // 机体页签
+        this.el.hgShips.innerHTML = SHIP_ORDER.map(id => {
+            const S = SHIPS[id];
+            return `<button class="hg-tab${id === h.ship ? ' sel' : ''}" data-ship="${id}" style="--sc:${S.color}" aria-label="${esc(S.name)}"><img src="${this.shipSprite(id)}" alt=""><small>${esc(S.en.split(' ')[0])}</small></button>`;
+        }).join('');
+        // 机体信息
+        const bars = this.shipBars(ship).map(([k, v]) => {
+            const on = Math.max(1, Math.min(6, Math.round(v * 6)));
+            let seg = ''; for (let i = 0; i < 6; i++) seg += `<i class="${i < on ? 'on' : ''}"></i>`;
+            return `<span>${k}</span><span class="segbar">${seg}</span>`;
+        }).join('');
+        this.el.hgInfo.style.setProperty('--sc', ship.color);
+        this.el.hgInfo.innerHTML = `<div class="hg-name"><b>${esc(ship.name)}</b><span class="tag">${esc(ship.role)}</span></div>
+            <div class="hg-en">${esc(ship.en)}</div>
+            <div class="hg-stats">${bars}</div>`;
+        this.el.hgDesc.innerHTML = `<span class="hg-passive" style="--sc:${ship.color};display:block"><b>${esc(ship.passive)}</b>${esc(ship.passiveDesc)}</span><span style="display:block;margin-top:8px">${esc(ship.desc)}</span>`;
+        // 挂点
+        const slotBtn = (key, kind, id, size, label) => {
+            const T = armsType(kind, id), def = WORKSHOP.data.arsenal[id] || {};
+            const mode = kind === 'primary' ? (id === 'proto2' ? '占 2 插槽' : '无需插槽') : `${ARSENAL_LABEL[T.mode]}${T.mode === 'manual' ? ' · 按键发射' : ''}`;
+            const right = kind === 'primary' ? '' : `×${size} 挂点${T.mode === 'manual' ? `<br><span class="m">${def.cost} PT / 次</span>` : ''}`;
+            return `<button class="hg-slot${h.slot === key ? ' sel' : ''}" data-slot="${key}" style="--ac:${T.color}" aria-label="${label}：${esc(T.name)}">
+                ${icon(id === 'none' ? 'vulcan' : id)}<span><b>${esc(T.code)} · ${esc(T.name)}</b><small>${mode}</small></span><em>${right}</em></button>`;
+        };
+        let html = `<div class="hg-group"><div class="hg-glabel"><span>主炮</span><small>PRIMARY</small></div>${slotBtn('primary', 'primary', h.loadout.primary, 1, '主炮')}</div>`;
+        if ((ship.subweaponGroups || []).length) html += `<div class="hg-group"><div class="hg-glabel"><span>副武器 <i class="hg-gnote">受「军械强化」加成</i></span><small>SUBWEAPON</small></div>${ship.subweaponGroups.map((n, i) => slotBtn(`sub:${i}`, 'subweapon', h.loadout.subweapon[i], n, `副武器 ${i + 1}`)).join('')}</div>`;
+        if ((ship.wingmanGroups || []).length) html += `<div class="hg-group"><div class="hg-glabel"><span>僚机 <i class="hg-gnote">受「僚机强化」加成</i></span><small>WINGMAN</small></div>${ship.wingmanGroups.map((n, i) => slotBtn(`wing:${i}`, 'wingman', h.loadout.wingman[i], n, `僚机 ${i + 1}`)).join('')}</div>`;
+        this.el.hgSlots.innerHTML = html;
+        // 选型托盘
+        let tray = '';
+        if (h.slot) {
+            const [kind, gi] = h.slot.split(':');
+            const K = kind === 'primary' ? 'primary' : (kind === 'sub' ? 'subweapon' : 'wingman');
+            const table = K === 'primary' ? PRIMARY_TYPES : (K === 'subweapon' ? SUBWEAPON_TYPES : WINGMAN_TYPES);
+            const cur = K === 'primary' ? h.loadout.primary : (K === 'subweapon' ? h.loadout.subweapon[+gi] : h.loadout.wingman[+gi]);
+            const size = K === 'primary' ? 1 : (K === 'subweapon' ? ship.subweaponGroups[+gi] : ship.wingmanGroups[+gi]);
+            const title = K === 'primary' ? '选择主炮' : `选择${K === 'subweapon' ? '副武器' : '僚机'} · 第 ${+gi + 1} 组`;
+            tray += `<div class="hg-tray-head"><span>${title}</span><small>${K === 'primary' ? 'PRIMARY' : `${size} 挂点 · 同型号`}</small></div>`;
+            for (const id in table) {
+                const T = table[id];
+                const sub = K === 'primary' ? (id === 'proto2' ? '2 SLOT' : 'FREE') : (T.mode === 'manual' ? `${WORKSHOP.data.arsenal[id].cost}PT` : 'AUTO');
+                tray += `<button class="hg-opt${id === cur ? ' on' : ''}" data-pick="${id}" style="--ac:${T.color}">${icon(id === 'none' ? 'vulcan' : id)}<span><b>${esc(T.name)}</b><small>${esc(T.code)} · ${sub}</small></span></button>`;
+            }
+            const T = table[cur];
+            const specs = armsSpecs(cur).map(([k, v]) => `<span>${k} <i>${esc(v)}</i></span>`).join('');
+            tray += `<div class="hg-detail" style="--ac:${T.color}"><p>${esc(T.desc)}</p><div class="specs">${specs}</div></div>`;
+        }
+        this.el.hgTray.innerHTML = tray;
+        // 存档点
+        const ck = getCheckpoint(h.level), cb = this.el.hgCkpt;
+        cb.classList.toggle('off', !ck);
+        if (ck) {
+            const S = SHIPS[ck.ship], wi = waveInfo(WORKSHOP.cassettes[ck.level], ck.wave);
+            cb.innerHTML = `继续存档<small>W${pad2(wi.index)} · ${esc(S.name)} · ${DIFF_CONFIG[ck.diff].name}</small>`;
+        }
+        this.el.hgLaunch.innerHTML = `${ck ? '新的出击' : '出击'}<kbd>ENTER</kbd>`;
+    },
+    // 机体预览：悬停的机体 + 僚机编队 + 主炮试射
+    startPreview() {
+        if (this._pvRAF) return;
+        this._pv = { t: 0, shots: [], swap: 0 };
+        const loop = () => {
+            if (this.current !== 'hangar') { this._pvRAF = 0; return; }
+            this.drawPreview();
+            this._pvRAF = requestAnimationFrame(loop);
+        };
+        this._pvRAF = requestAnimationFrame(loop);
+    },
+    drawPreview() {
+        const h = this.hangar, pv = this._pv, c = this.el.hgPreview; if (!h || !c) return;
+        const g = c.getContext('2d'), CW = c.width, CH = c.height, ship = SHIPS[h.ship];
+        pv.t++;
+        const t = pv.t;
+        g.imageSmoothingEnabled = false;
+        g.fillStyle = '#03040b'; g.fillRect(0, 0, CW, CH);
+        // 滚动网格
+        g.fillStyle = 'rgba(0,229,255,0.09)';
+        for (let y = (t * 2) % 32 - 32; y < CH; y += 32) g.fillRect(0, y, CW, 2);
+        for (let x = 8; x < CW; x += 32) g.fillRect(x, 0, 2, CH);
+        g.fillStyle = 'rgba(168,247,255,0.5)';
+        for (let i = 0; i < 14; i++) { const sx = (i * 97) % CW, sy = (i * 61 + t * (2 + i % 3)) % CH; g.fillRect(sx, sy, 2, 2 + (i % 3) * 2); }
+        const spr = sprites['ship_' + h.ship], sc = 3;
+        const swap = pv.swap > 0 ? (pv.swap = Math.max(0, pv.swap - 0.06)) : 0;
+        const cx = CW / 2, cy = CH * 0.6 + Math.sin(t * 0.05) * 4 + swap * 60;
+        // 主炮试射
+        if (t % Math.max(6, Math.round(ship.fireRate * 0.6)) === 0) {
+            const n = ship.shootSlots || 1;
+            for (let k = 0; k < n; k++) pv.shots.push({ x: cx + (n > 1 ? (k ? 15 : -15) : 0), y: cy - spr.height * sc / 2 });
+        }
+        g.fillStyle = ship.color;
+        pv.shots = pv.shots.filter(b => (b.y -= 12) > -20);
+        for (const b of pv.shots) { g.fillRect(b.x - 2, b.y, 4, 14); g.fillStyle = '#ffffff'; g.fillRect(b.x - 1, b.y + 2, 2, 10); g.fillStyle = ship.color; }
+        // 尾焰
+        g.globalCompositeOperation = 'lighter';
+        g.globalAlpha = 0.8 + Math.sin(t * 0.9) * 0.2;
+        g.drawImage(sprites.glowCyan, cx - 26, cy + spr.height * sc / 2 - 30, 52, 60 + (t % 4) * 4);
+        g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+        // 僚机编队（V 字）
+        const units = [];
+        (ship.wingmanGroups || []).forEach((n, gi) => { for (let s = 0; s < n; s++) units.push({ type: h.loadout.wingman[gi], gi }); });
+        const selG = h.slot && h.slot.startsWith('wing:') ? +h.slot.split(':')[1] : -1;
+        units.forEach((u, i) => {
+            const side = i % 2 ? 1 : -1, rank = Math.floor(i / 2);
+            const ux = cx + side * (70 + rank * 36), uy = cy + 22 + rank * 30 + Math.sin(t * 0.07 + i) * 5;
+            const ds = u.type === 'sh3' ? null : sprites['drone_' + u.type];
+            const glow = { as1: sprites.glowGold, ds1: sprites.glowCyan, gt2: sprites.glowCyan, mr5: sprites.glowGreen, pnam: sprites.glowWhite, sh3: sprites.glowViolet }[u.type];
+            g.globalCompositeOperation = 'lighter'; g.globalAlpha = u.gi === selG ? 0.9 : 0.45;
+            g.drawImage(glow, ux - 22, uy - 22, 44, 44);
+            g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+            if (ds) g.drawImage(ds, ux - ds.width, uy - ds.height, ds.width * 2, ds.height * 2);
+            else { const hs = sprites['ship_' + h.ship + '_holo']; g.globalAlpha = 0.6; g.drawImage(hs, ux - hs.width * 0.75, uy - hs.height * 0.75, hs.width * 1.5, hs.height * 1.5); g.globalAlpha = 1; }
+            if (u.gi === selG && t % 30 < 15) { g.strokeStyle = '#ffd23f'; g.lineWidth = 2; g.strokeRect(ux - 18, uy - 18, 36, 36); }
+        });
+        g.drawImage(spr, Math.round(cx - spr.width * sc / 2), Math.round(cy - spr.height * sc / 2), spr.width * sc, spr.height * sc);
+        if (h.slot && !h.slot.startsWith('wing:') && t % 30 < 15) { g.strokeStyle = '#ffd23f'; g.lineWidth = 2; g.strokeRect(cx - spr.width * sc / 2 - 6, cy - spr.height * sc / 2 - 6, spr.width * sc + 12, spr.height * sc + 12); }
+    },
+
     // ═════════ 暂停 ═════════
     openPause() {
         const cas = getCassette(), d = DIFF_CONFIG[currentDifficulty], w = currentWaveInfo();
         this.el.pauseStats.innerHTML = [
-            ['关卡', cas.short, 'cn'], ['难度', d.name, 'cn'], ['进度', w.idx, 'cyan'], ['用时', fmtTime(levelFrames / 60), ''],
+            ['关卡', cas.short, 'cn'], ['难度', d.name, 'cn'], ['机体', player.ship.name, 'cn'], ['进度', w.idx, 'cyan'], ['用时', fmtTime(levelFrames / 60), ''],
             ['得分', pad(score), ''], ['击毁', `${stats.kills}`, ''], ['算力', `${player.pt.toFixed(1)} PT`, 'gold']
         ].map(([k, v, c]) => `<dt>${k}</dt><dd class="${c}">${esc(v)}</dd>`).join('');
         $$('#scr-pause [data-confirm]').forEach(b => this.disarm(b));
@@ -316,14 +573,16 @@ const UI = {
 
     shopHTML() {
         let h = `<div class="sec-head red"><b>黑市网络</b><small>BLACK MARKET</small></div>`;
+        const locked = shopLocked();
+        if (locked) h += `<div class="lockbar"><b>⚠ 战场锁定 · 黑市仅在休整期开放</b><small>清除本波敌机后进入休整期。科技树与装配随时可用。</small></div>`;
         if (!currentShopItems.length) h += `<div class="empty">货架已空 · 刷新或等待补货</div>`;
-        currentShopItems.forEach((opt, i) => { h += this.cardHTML(opt, i); });
-        const rc = refreshCost(), can = player.pt >= rc;
-        h += `<div class="refresh-row"><button class="btn ${can ? '' : 'no'}" data-refresh>${icon('refresh')}刷新货架<b class="cost">${rc.toFixed(1)} PT</b></button></div>`;
+        currentShopItems.forEach((opt, i) => { h += this.cardHTML(opt, i, locked); });
+        const rc = refreshCost(), can = player.pt >= rc && !locked;
+        h += `<div class="refresh-row"><button class="btn ${can ? '' : 'no'}" data-refresh ${locked ? 'disabled' : ''}>${icon('refresh')}刷新货架<b class="cost">${rc.toFixed(1)} PT</b></button></div>`;
         h += `<div class="note">锁定的商品刷新时保留。每次交易都会推高市场热度，热度随时间冷却。</div>`;
         return h;
     },
-    cardHTML(opt, i) {
+    cardHTML(opt, i, locked) {
         if (opt.soldOut) return `<div class="card sold r-${opt.rarity || 'C'}"><div class="card-icon">${icon(opt.id || 'chip')}</div><div class="card-main"><b class="card-name">${esc(opt.name || '')}</b><div class="card-desc">本栏商品已成交</div></div><div class="card-side"></div></div>`;
         const r = RARITY[opt.rarity] || RARITY.C, lvNow = this.itemLevel(opt), next = lvNow + 1;
         const cost = getShopCost(opt), can = player.pt >= cost, pinned = taggedItemId === opt.id;
@@ -337,12 +596,12 @@ const UI = {
         }
         let delta = '';
         if (opt.lv) {
-            if (opt.max >= 999 || opt.id === 'debt_protocol') delta = esc(opt.lv(1));
+            if (opt.max >= 999) delta = esc(opt.lv(1));
             else if (lvNow > 0) delta = `<span class="from">${esc(opt.lv(lvNow))}</span> → ${esc(opt.lv(next))}`;
             else delta = esc(opt.lv(next));
         }
         const state = opt.type === 'equip' && lvNow > 0 ? '升级' : (opt.type === 'equip' ? '新模块' : '');
-        return `<div class="card r-${opt.rarity}${pinned ? ' pinned' : ''}">
+        return `<div class="card r-${opt.rarity}${pinned ? ' pinned' : ''}${locked ? ' locked' : ''}">
             <div class="card-icon">${icon(opt.id)}</div>
             <div class="card-main">
                 <div class="card-top"><b class="card-name">${esc(opt.name)}</b><span class="tag rar">${r.name}</span><span class="tag">${esc(typeTag)}</span>${state ? `<span class="tag">${state}</span>` : ''}</div>
@@ -357,24 +616,35 @@ const UI = {
     },
 
     techHTML() {
-        let h = `<div class="sec-head blue"><b>蓝轨超频</b><small>OVERCLOCK</small></div>`;
-        for (const key in BLUE_TECH_TIERS) {
-            const cfg = BLUE_TECH_TIERS[key], m = TECH_META[key], lv = player.techLevels[key] || 0;
-            const isMax = lv >= cfg.values.length, cost = isMax ? 0 : getTechCost(key), can = !isMax && player.pt >= cost;
-            let tiers = '<span class="tiers">';
-            for (let k = 0; k < cfg.values.length; k++) tiers += `<i class="${k < lv ? 'on' : ''}"></i>`;
-            tiers += '</span>';
-            const cur = lv > 0 ? m.fmt(cfg.values[lv - 1]) : '+0';
-            const delta = isMax ? `<span class="delta">${cur} · 已满级</span>` : `<span class="delta"><span class="from">${cur}</span> → ${m.fmt(cfg.values[lv])}</span>`;
-            h += `<div class="tech">
-                <div class="card-icon">${icon(m.icon)}</div>
-                <div class="card-main"><div class="card-top"><b class="card-name" style="color:var(--c-hi)">${m.name}</b><span class="tag">${m.en}</span></div>
-                    <div class="card-lv">${tiers}${delta}</div></div>
-                <div class="card-side">${isMax ? '<button class="buy max" disabled><b>MAX</b></button>' : `<button class="buy blue ${can ? '' : 'no'}" data-tech="${key}">${icon('coin')}<b>${cost.toFixed(1)}</b></button>`}</div>
+        const root = TECH_TREE.find(t => t.id === 'root'), ri = techInfo(root);
+        let pips = ''; for (let k = 0; k < root.maxLevel; k++) pips += `<i class="${k < ri.lv ? 'on' : ''}"></i>`;
+        const can = !ri.maxed && player.pt + 1e-6 >= ri.cost;
+        let h = `<div class="sec-head blue"><b>科技树</b><small>TECH TREE</small></div>
+            <div class="tt-root"><div class="card-icon">${icon(root.icon)}</div>
+                <div class="card-main"><div class="card-top"><b class="card-name" style="color:var(--c-hi)">${root.name}</b><span class="tag">Lv.${ri.lv} / ${root.maxLevel}</span></div>
+                    <div class="card-desc">${esc(root.desc)}</div><div class="card-lv"><span class="tiers">${pips}</span></div></div>
+                <div class="card-side">${ri.maxed ? '<button class="buy max" disabled><b>MAX</b></button>' : `<button class="buy blue ${can ? '' : 'no'}" data-tech="root">${icon('coin')}<b>${ri.cost.toFixed(1)}</b></button>`}</div>
             </div>`;
+        for (const br of TECH_BRANCHES) {
+            const nodes = TECH_TREE.filter(t => t.branch === br.id);
+            h += `<div class="tt-row" style="--bc:${br.color}"><div class="tt-label">${br.name}</div>${nodes.map(n => this.techNodeHTML(n)).join('')}</div>`;
         }
-        h += `<div class="note">蓝轨是稳定成长路线：价格固定，不受市场热度影响。</div>`;
+        h += `<div class="note">核心等级决定分支能升到几级，核心 Lv.4 开放特化。科技价格固定，不受市场热度影响。</div>`;
         return h;
+    },
+    techNodeHTML(n) {
+        const i = techInfo(n);
+        let pips = ''; for (let k = 0; k < n.maxLevel; k++) pips += `<i class="${k < i.lv ? 'on' : ''}"></i>`;
+        const eff = i.maxed ? esc(n.lv(i.lv)) : (i.lv > 0 ? `<span class="from">${esc(n.lv(i.lv))}</span> → ${esc(n.lv(i.lv + 1))}` : esc(n.lv(1)));
+        let foot;
+        if (i.maxed) foot = `<div class="tt-lock">已满级</div>`;
+        else if (i.lock) foot = `<div class="tt-lock">${icon('lock')}${esc(i.lock)}</div>`;
+        else foot = `<button class="buy blue ${player.pt + 1e-6 >= i.cost ? '' : 'no'}" data-tech="${n.id}">${icon('coin')}<b>${i.cost.toFixed(1)}</b></button>`;
+        return `<div class="tt-node${n.cap ? ' cap' : ''}${i.maxed ? ' maxed' : ''}${i.lock ? ' locked' : ''}">
+            <div class="tt-top">${icon(n.icon)}<b>${esc(n.name)}</b>${n.cap ? '<span class="tag">特化</span>' : ''}</div>
+            <div class="tt-desc">${esc(n.desc)}</div>
+            <div class="card-lv"><span class="tiers">${pips}</span></div>
+            <div class="tt-eff">${eff}</div>${foot}</div>`;
     },
 
     loadoutHTML() {
@@ -400,6 +670,15 @@ const UI = {
             });
             h += '</div>';
         }
+        if (Arsenal.groups.length) {
+            h += `<div class="sec-head"><b>武装挂载</b><small>WING LV${player.upgrades.wingman || 0} · ARMS LV${player.upgrades.arms_up || 0}</small></div><div class="arsenal-list">`;
+            for (const g of Arsenal.groups) {
+                const T = armsType(g.kind, g.type), def = WORKSHOP.data.arsenal[g.type] || {};
+                const right = T.mode === 'manual' ? `[${g.key}] ${def.cost} PT<br>CD ${sec1(Math.round(def.cd * (g.kind === 'wingman' ? Arsenal.wingCd() : Arsenal.subCd())))}` : 'AUTO';
+                h += `<div class="ars-row" style="--ac:${T.color}">${icon(g.type)}<span><b>${esc(T.code)} · ${esc(T.name)} ×${g.size}</b><small>${g.kind === 'wingman' ? '僚机' : '副武器'} · ${ARSENAL_LABEL[T.mode]}</small></span><em>${right}</em></div>`;
+            }
+            h += '</div>';
+        }
         const rate = 60 / player.getStat('fireRate');
         const volley = player.eq('laser') ? '激光' : (player.eq('spread') ? `${Math.min(5, player.eq('spread') + 1)} 发` : '1 发');
         const rhythmMode = getCassette().mode === 'rhythm';
@@ -410,8 +689,10 @@ const UI = {
             <div><span>暴击伤害</span><b>×${player.critDamage.toFixed(2)}</b></div>
             <div><span>${rhythmMode ? '同步率' : '耐久'}</span><b>${Math.ceil(player.hp)}/${Math.round(player.maxHp)}</b></div>
             <div><span>弹道</span><b style="font-family:var(--f-cn);font-size:12px">${volley}</b></div>
+            <div><span>护甲</span><b>${Math.ceil(player.armor)}/${player.maxArmor}</b></div>
+            <div><span>闪避</span><b>${Math.round(player.dodgeChance * 100)}%</b></div>
             <div><span>拾取半径</span><b>${Math.round(player.magnetRadius)}</b></div>
-            <div><span>闪避</span><b>${Math.round(Math.min(0.45, (player.upgrades.phase_dodge || 0) * 0.15) * 100)}%</b></div>
+            <div><span>减伤</span><b>${(player.tech.def_red || 0) * 5}%</b></div>
         </div>`;
         const ups = upgradePool.filter(u => u.type !== 'equip' && u.id !== 'heal' && (player.upgrades[u.id] || 0) > 0);
         if (ups.length) h += `<div class="chips">${ups.map(u => `<span>${icon(u.id)}${esc(u.name)}<em>${player.upgrades[u.id]}</em></span>`).join('')}</div>`;
@@ -422,7 +703,9 @@ const UI = {
     showResults(r) {
         const E = this.el;
         E.results.className = 'results' + (r.victory ? '' : ' fail') + (r.abyss ? ' abyss' : '');
-        E.resKicker.textContent = r.kicker; E.resTitle.textContent = r.title; E.resStage.textContent = r.stage;
+        E.resKicker.textContent = r.kicker; E.resTitle.textContent = r.title;
+        E.resStage.innerHTML = esc(r.stage) + (r.ship ? `<span class="res-ship"><img src="${this.shipSprite(r.ship.id)}" alt="">${esc(r.ship.name)}<small>${esc(r.ship.en)}</small></span>` : '');
+        E.resCkpt.classList.toggle('off', !r.canResume);
         E.resRank.className = `rank r-${r.rank}`; E.resRank.querySelector('b').textContent = r.rank;
         E.resRecord.classList.toggle('off', !r.isRecord);
         E.resStats.innerHTML = r.stats.map(([k, v, c]) => `<dt>${k}</dt><dd class="${c || ''}">${esc(v)}</dd>`).join('');
@@ -458,10 +741,12 @@ const UI = {
         if (frameCount % 30 === 0) {
             let html = '';
             if (inRun) {
+                if (getCassette().mode !== 'rhythm') html += `<div><img src="${this.shipSprite(player.shipId)}" alt=""><span>${esc(player.ship.name)}</span><em>${esc(player.ship.en.split(' ')[0])}</em></div>`;
+                for (const g of Arsenal.groups) { const T = armsType(g.kind, g.type); html += `<div>${icon(g.type)}<span>${esc(T.name)} ×${g.size}</span><em>${T.mode === 'manual' ? `KEY ${g.key}` : 'AUTO'}</em></div>`; }
                 upgradePool.forEach(u => {
                     if (u.type === 'equip' && player.equipment[u.id] && player.equipment[u.id].equipped) html += `<div>${icon(u.id)}<span>${esc(u.name)}</span><em>LV${player.equipment[u.id].level}</em></div>`;
                 });
-                ['wingman', 'aoe', 'afterburn', 'phase_dodge'].forEach(id => { const n = player.upgrades[id]; if (n) { const u = upgradePool.find(x => x.id === id); html += `<div>${icon(id)}<span>${esc(u.name)}</span><em>LV${n}</em></div>`; } });
+                ['wingman', 'arms_up', 'phase_dodge'].forEach(id => { const n = player.upgrades[id]; if (n) { const u = upgradePool.find(x => x.id === id); html += `<div>${icon(id)}<span>${esc(u.name)}</span><em>LV${n}</em></div>`; } });
             }
             const key = html || '<span class="sp-empty">尚未装配模块</span>';
             if (this._hud.spb !== key) { this._hud.spb = key; E.spBuild.innerHTML = key; }

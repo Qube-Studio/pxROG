@@ -6,22 +6,24 @@ const clamp = (v, a, b) => v < a ? a : (v > b ? b : v);
 
 // ═══════════════════════ 玩家 ═══════════════════════
 class Player {
-    constructor(demo = false) {
+    constructor(demo = false, shipId = 'rt1') {
         this.demo = demo;
-        this.sprite = sprites.player;
+        this.shipId = SHIPS[shipId] ? shipId : 'rt1';
+        const ship = this.ship = SHIPS[this.shipId];
+        this.sprite = sprites['ship_' + this.shipId] || sprites.player;
+        this.flashSprite = sprites['ship_' + this.shipId + '_flash'] || sprites.player_flash;
         this.w = this.sprite.width; this.h = this.sprite.height;
         this.x = width / 2; this.y = height - 130;
         this.targetX = this.x; this.targetY = this.y;
         this.prevX = this.x; this.vx = 0; this.bank = 0;
-        this.hitW = 10; this.hitH = 12; this.hitOff = 1;
+        this.hitW = ship.hitW || 10; this.hitH = ship.hitH || 12; this.hitOff = 1;
+        this.speedMul = ship.speed || 1;
+        this.shootSlots = ship.shootSlots || 1;
 
         const d = DIFF_CONFIG[currentDifficulty];
-        this.baseStats = { maxHp: d.p_hp, damage: d.p_dmg, fireRate: 20, critRate: 0.05, critDamage: 1.5, magnetRadius: 110, healEfficiency: 1.0 };
-        // 局外预设（保留接口，供工坊/后续养成使用）
-        this.metaStats = { inc_damage: 0, inc_maxHp: 0, inc_critRate: 0, more_damage: [] };
-        // 局内蓝轨超频
-        this.sectorTech = { inc_damage: 0, inc_fireRate: 0, inc_critRate: 0, flat_damage: 0, flat_maxHp: 0 };
-        this.techLevels = { fireRate: 0, damage: 0, maxHp: 0 };
+        this.baseStats = { maxHp: Math.round((ship.hp || 100) * (d.hpMul || 1)), damage: d.p_dmg * (ship.dmgMul || 1), fireRate: ship.fireRate || 20, critRate: 0.05, critDamage: 1.5, magnetRadius: 110, healEfficiency: 1.0 };
+        // 局内科技树
+        this.tech = {}; TECH_TREE.forEach(t => { this.tech[t.id] = 0; });
 
         this.equipment = {};
         upgradePool.filter(i => i.type === 'equip').forEach(i => {
@@ -30,14 +32,19 @@ class Player {
         this.upgrades = {};
         upgradePool.filter(i => i.type !== 'equip').forEach(i => { this.upgrades[i.id] = 0; });
 
+        // 武装挂载：wingman / subweapon 按挂点展开（同组同型号）
+        this.loadout = { primary: 'none', wingman: [], subweapon: [] };
+        this.armor = ship.startArmor || 0; this.maxArmor = 150;
+
         this.hp = this.getStat('maxHp');
         this.pt = 0; this.totalUpgradePoints = 0;
         this.skillEnergy = 0; this.maxSkillEnergy = 100;
         this.skillActiveTimer = 0; this.skillMaxTimer = 600; this.skillCdTimer = 0; this.skillCdMax = 900;
-        this.baseSlots = 3;
+        this.baseSlots = ship.initSlots || 3;
         this.fireCooldown = 0; this.bursting = 0; this.burstTimer = 0;
         this.laserTick = 0; this.isFiringLaser = false;
         this.invincible = 0; this.muzzle = 0; this.flashT = 0;
+        this.lastHurt = -9999; this.regenT = 0; this.grazeT = 0;
     }
 
     get maxSlots() { return this.baseSlots + (this.upgrades.slot || 0); }
@@ -50,58 +57,58 @@ class Player {
     eq(id) { const e = this.equipment[id]; return e && e.equipped ? e.level : 0; }
 
     getStat(statName) {
-        const eq = this.equipment;
-        let base = (this.baseStats[statName] || 0) + (this.sectorTech[`flat_${statName}`] || 0);
-        let inc = 1.0 + (this.metaStats[`inc_${statName}`] || 0) + (this.sectorTech[`inc_${statName}`] || 0);
-
-        if (statName === 'maxHp') base += getHpMaxBoost(this.eq('hp_max'));
-        if (statName === 'magnetRadius') base += (this.upgrades.magnet || 0) * 40;
+        const t = this.tech;
+        let base = this.baseStats[statName] || 0, inc = 1.0;
+        if (statName === 'maxHp') base += (t.hp_max || 0) * 20;
+        if (statName === 'magnetRadius') base += (this.upgrades.magnet || 0) * 40 + (typeof Arsenal !== 'undefined' ? Arsenal.magnetBonus() : 0);
         if (statName === 'damage') {
+            base += [0, 2, 5, 9][t.atk_dmg || 0];
+            if (this.eq('high_explosive')) inc += this.eq('high_explosive') * 0.20;
             if (this.eq('homing')) inc += -0.4 + (this.eq('homing') - 1) * 0.15;
             if (this.eq('spread')) inc += -0.2 + (this.eq('spread') - 1) * 0.05;
-            if (this.eq('high_explosive')) inc += 0.20 + (this.eq('high_explosive') - 1) * 0.10;
         }
         if (statName === 'fireRate') {
             const lv = this.eq('burst_core');
             if (lv) inc += [0.20, 0.60, 1.00][Math.min(2, lv - 1)];
-            if (this.skillActiveTimer > 0) inc += 0.5;
+            inc += (t.spd_rate || 0) * 0.10;
+            if (this.skillActiveTimer > 0) inc += 0.25 + (t.spd_skill ? 0.5 : 0);
         }
         inc = Math.max(0.1, inc);
         let v = (statName === 'fireRate') ? (base / inc) : (base * inc);
-        const more = (this.metaStats[`more_${statName}`] || []).concat(this.sectorTech[`more_${statName}`] || []);
-        more.forEach(m => { v *= m; });
-
-        if (statName === 'damage') {
-            if (eq.debt_protocol && eq.debt_protocol.equipped) v *= 0.8;
-            if (levelOverrides.stats && levelOverrides.stats.damage) v *= levelOverrides.stats.damage;
-        }
+        if (statName === 'damage' && levelOverrides.stats && levelOverrides.stats.damage) v *= levelOverrides.stats.damage;
         if (statName === 'critRate') {
             v += (this.upgrades.crit_rate || 0) * 0.05;
             if (this.skillActiveTimer > 0) v += 0.8;
+            v = Math.min(1, v);
         }
         if (statName === 'critDamage') {
-            v += (this.upgrades.crit_dmg || 0) * 0.2;
+            v += (this.upgrades.crit_dmg || 0) * 0.25;
             // 暴击率溢出部分转化为暴伤
             const cr = this.baseStats.critRate + (this.upgrades.crit_rate || 0) * 0.05 + (this.skillActiveTimer > 0 ? 0.8 : 0);
             if (cr > 1) v += cr - 1;
+            if (t.atk_crit) v *= 2;
         }
-        if (statName === 'critRate') v = Math.min(1, v);
         return v;
     }
+    // 闪避概率：相位闪避 + 科技「概率免伤」
+    get dodgeChance() { return [0, 0.02, 0.04, 0.06, 0.10][this.upgrades.phase_dodge || 0] + (this.tech.def_dodge || 0) * 0.10; }
 
     update() {
         this.prevX = this.x;
         const follow = WORKSHOP.data.physics.player_follow || 0.32;
         this.targetX = clamp(this.targetX, this.w / 2, width - this.w / 2);
         this.targetY = clamp(this.targetY, this.h / 2 + 30, height - this.h / 2 - 6);
-        this.x += (this.targetX - this.x) * follow;
-        this.y += (this.targetY - this.y) * follow;
+        let mx = (this.targetX - this.x) * follow, my = (this.targetY - this.y) * follow;
+        const cap = 16 * this.speedMul, m = Math.hypot(mx, my);
+        if (m > cap) { mx *= cap / m; my *= cap / m; }
+        this.x += mx; this.y += my;
         this.vx = this.x - this.prevX;
         this.bank += (clamp(this.vx * 0.09, -1, 1) - this.bank) * 0.25;
 
         if (!this.demo || frameCount > 30) this.processShooting();
         if (this.invincible > 0) this.invincible--;
         if (this.muzzle > 0) this.muzzle--;
+        if (this.tech.hp_regen && !this.demo && this.hp > 0 && ++this.regenT >= 60) { this.regenT = 0; this.heal(this.tech.hp_regen, false, true); }
         if (this.flashT > 0) this.flashT--;
 
         // 尾焰粒子
@@ -122,23 +129,29 @@ class Player {
         let pCnt = 0, pRet = 1.0;
         if (this.eq('pierce')) { pCnt = this.eq('pierce') >= 3 ? 2 : 1; pRet = this.eq('pierce') >= 2 ? 0.8 : 0.5; }
         const skill = this.skillActiveTimer > 0;
-        const big = 1 + Math.min(0.6, this.sectorTech.flat_damage * 0.04) + (skill ? 0.3 : 0);
+        const big = (1 + Math.min(0.4, (this.tech.atk_dmg || 0) * 0.12) + (skill ? 0.3 : 0)) * (this.ship.shellScale || 1);
+        const slots = this.shootSlots, gap = slots > 1 ? 10 : 0;
+        const p2 = this.eq('proto2') > 0;
         const pulseLv = this.eq('pulse');
         const dmgMul = pulseLv ? 1.25 : 1;
 
-        const spawnBullet = (vx, vy) => {
-            const b = new Bullet(this.x, this.y - this.h / 2 + 4, vx, vy, 3 * big, 10 * big, dmg * dmgMul, pCnt, pRet, cr, cd, skill ? 'gold' : 'cyan');
+        const spawnBullet = (vx, vy, xo) => {
+            const b = new Bullet(this.x + xo, this.y - this.h / 2 + 4, p2 ? vx * 0.66 : vx, p2 ? -10 : vy, 3 * big, 10 * big, dmg * dmgMul, pCnt, pRet, cr, cd, skill ? 'gold' : (p2 ? 'orange' : 'cyan'));
             b.isHoming = homingLv > 0; b.homingTurn = homingTurn;
+            if (p2) { b.isP2 = true; b.dmgType = 'p2'; b.p2LimitY = this.y - this.h / 2 - height * 0.4; }
             bullets.push(b);
         };
         const volley = () => {
             if (this.eq('laser')) return;
             const sp = this.eq('spread');
-            if (sp) {
-                const count = Math.min(5, sp + 1), step = 1.6;
-                const start = -step * (count - 1) / 2;
-                for (let i = 0; i < count; i++) spawnBullet(start + step * i, -15);
-            } else spawnBullet(0, -15);
+            for (let s = 0; s < slots; s++) {
+                const xo = (s - (slots - 1) / 2) * gap;
+                if (sp) {
+                    const count = Math.min(5, sp + 1), step = 1.6;
+                    const start = -step * (count - 1) / 2;
+                    for (let i = 0; i < count; i++) spawnBullet(start + step * i, -15, xo);
+                } else spawnBullet(0, -15, xo);
+            }
             this.muzzle = 3;
             if (!this.demo) sfx('shoot');
         };
@@ -151,8 +164,8 @@ class Player {
                 this.laserTick++;
                 if (this.laserTick % 5 === 0) {
                     const mult = 0.25 + (this.eq('laser') - 1) * 0.15;
-                    const ld = dmg * mult;
-                    const halfW = 12 + (skill ? 6 : 0);
+                    const ld = dmg * mult * slots;
+                    const halfW = 12 + (skill ? 6 : 0) + gap / 2;
                     for (const e of enemies) {
                         if (!e.active || e.hp <= 0 || e.y > this.y) continue;
                         let hit = Math.abs(e.x - this.x) < e.w * e.scale / 2 + halfW;
@@ -165,7 +178,7 @@ class Player {
                             const fd = isCrit ? ld * cd : ld;
                             e.takeDamage(fd, true, isCrit, 'laser');
                             if (particles.length < 300) particles.push(new Particle(e.x + (Math.random() - 0.5) * 10, e.y + e.h * e.scale / 2, '#00e5ff', (Math.random() - 0.5) * 6, Math.random() * 4, 10, 'spark'));
-                            if (this.upgrades.aoe > 0 && Math.random() < 0.12) triggerAOE(e.x, e.y, fd, 40);
+                            if (this.eq('aoe') > 0 && Math.random() < 0.12) triggerAOE(e.x, e.y, fd, 40);
                         }
                     }
                     if (!this.demo) sfx('laser');
@@ -209,8 +222,20 @@ class Player {
         const sx = 1 - Math.abs(this.bank) * 0.22;
         let dx = 0, dy = 0;
         if (skill) { dx = (Math.random() - 0.5) * 1.6; dy = (Math.random() - 0.5) * 1.6; }
-        const spr = this.flashT > 0 ? sprites.player_flash : this.sprite;
+        const spr = this.flashT > 0 ? this.flashSprite : this.sprite;
         ctx.drawImage(spr, x - this.w * sx / 2 + dx, y - this.h / 2 + dy, this.w * sx, this.h);
+        // 护甲外壳
+        if (this.armor > 0 && !this.demo) {
+            const k = Math.min(1, this.armor / 100);
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.globalAlpha = 0.18 + k * 0.22 + Math.sin(frameCount * 0.1) * 0.05;
+            ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 1;
+            const r = Math.max(this.w, this.h) * 0.62;
+            ctx.beginPath();
+            for (let i = 0; i < 6; i++) { const a = i / 6 * TAU + frameCount * 0.01; const px = x + Math.cos(a) * r, py = y + Math.sin(a) * r; if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); }
+            ctx.closePath(); ctx.stroke();
+            ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+        }
         // 枪口焰
         if (this.muzzle > 0 && !this.isFiringLaser) {
             ctx.globalCompositeOperation = 'lighter';
@@ -228,7 +253,8 @@ class Player {
 
     takeDamage(amount, isPercent = false, sourceStr = 'normal') {
         if (this.demo || this.invincible > 0 || endingState !== 'none' || gameState !== 'PLAYING') return;
-        if (this.upgrades.phase_dodge > 0 && Math.random() < Math.min(0.45, this.upgrades.phase_dodge * 0.15)) {
+        const dodge = this.dodgeChance;
+        if (dodge > 0 && Math.random() < dodge) {
             pushFloatingText(this.x, this.y - 25, 'DODGE', '#00e5ff', false, false, '', 8);
             this.invincible = 24; sfx('dodge');
             for (let i = 0; i < 10; i++) particles.push(new Particle(this.x, this.y, '#00e5ff', Math.cos(i / 10 * TAU) * 3, Math.sin(i / 10 * TAU) * 3, 14, 'spark'));
@@ -236,25 +262,39 @@ class Player {
         }
         const maxHp = this.getStat('maxHp');
         let actual = isPercent ? Math.max(30, Math.floor(maxHp * amount)) : amount;
-        if (!isPercent && currentDifficulty === 3) actual *= 1.0; // 深渊承伤已计入 dmgMod
+        actual *= 1 - (this.tech.def_red || 0) * 0.05;
+        // 护甲优先承伤
+        let absorbed = 0;
+        if (this.armor > 0) { absorbed = Math.min(this.armor, actual); this.armor -= absorbed; actual -= absorbed; }
         this.hp -= actual;
-        this.invincible = 45; this.flashT = 6;
-        stats.damageTaken += actual; stats.hits++;
+        this.invincible = 45; this.flashT = 6; this.lastHurt = frameCount;
+        stats.damageTaken += actual + absorbed; stats.hits++;
+        stats.armorAbsorbed += absorbed; if (actual <= 0.5) stats.armorHits++;
 
-        const mag = 12 + Math.min(18, actual * 0.6), ang = Math.random() * TAU;
+        const mag = 12 + Math.min(18, (actual + absorbed) * 0.6), ang = Math.random() * TAU;
         uiOffsets.hp.x += Math.cos(ang) * mag; uiOffsets.hp.y += Math.sin(ang) * mag;
-        EventBus.emit('ENTITY_DAMAGED', { isPlayer: true, amount: actual });
-        if (config.dmgText) pushFloatingText(this.x, this.y - 20, Math.floor(actual), '#ff3355', true);
+        EventBus.emit('ENTITY_DAMAGED', { isPlayer: true, amount: actual, absorbed });
+        if (config.dmgText) {
+            if (actual > 0.5) pushFloatingText(this.x, this.y - 20, Math.floor(actual), '#ff3355', true);
+            if (absorbed > 0.5) pushFloatingText(this.x + 12, this.y - 30, Math.floor(absorbed), '#ffd23f', true);
+        }
         comboCount = Math.floor(comboCount / 2);
-        sfx('playerHit');
+        sfx(actual > 0.5 ? 'playerHit' : 'armor');
+        if (absorbed > 0 && this.armor <= 0) { pushFloatingText(this.x, this.y - 40, 'ARMOR BREAK', '#ffd23f', false, false, '', 7); effects.push(new RingFX(this.x, this.y, 34, '#ffd23f', 14, 2)); }
         if (this.hp <= 0) { this.hp = 0; startEnding('playerDead'); }
     }
 
-    heal(amount, isEliteDrop = false) {
+    addArmor(n) {
+        const before = this.armor;
+        this.armor = Math.min(this.maxArmor, this.armor + n);
+        return this.armor - before;
+    }
+
+    heal(amount, isEliteDrop = false, quiet = false) {
         const maxHp = this.getStat('maxHp');
         const real = Math.min(amount * this.getStat('healEfficiency'), Math.max(0, maxHp - this.hp));
         this.hp += real;
-        if (config.dmgText && real > 0) pushFloatingText(this.x, this.y - 22, Math.floor(real), isEliteDrop ? '#ffd23f' : '#3dff8a', false, false, '+');
+        if (config.dmgText && real > 0 && (!quiet || real >= 1)) pushFloatingText(this.x, this.y - 22, real < 10 && real % 1 ? real.toFixed(0) : Math.floor(real), isEliteDrop ? '#ffd23f' : '#3dff8a', false, false, '+', quiet ? 7 : 8);
         return real;
     }
 }
@@ -264,11 +304,12 @@ function drawLaserBeam(ctx, p) {
     const w = 8 + (skill ? 4 : 0) + Math.sin(frameCount * 0.8) * 2;
     const beams = [0];
     if (p.eq('spread')) beams.push(-1, 1);
+    const offs = p.shootSlots > 1 ? [-5, 5] : [0];
     ctx.globalCompositeOperation = 'lighter';
-    for (const dir of beams) {
+    for (const ox of offs) for (const dir of beams) {
         const top = -20, len = p.y - top;
         ctx.save();
-        ctx.translate(p.x, p.y - p.h / 2);
+        ctx.translate(p.x + ox, p.y - p.h / 2);
         ctx.rotate(dir * Math.atan(0.15));
         ctx.globalAlpha = 0.35; ctx.fillStyle = skill ? '#ffd23f' : '#00e5ff'; ctx.fillRect(-w, -len, w * 2, len);
         ctx.globalAlpha = 0.8; ctx.fillStyle = skill ? '#fff3b0' : '#a8f7ff'; ctx.fillRect(-w / 2, -len, w, len);
@@ -278,35 +319,6 @@ function drawLaserBeam(ctx, p) {
     ctx.globalAlpha = 1;
     ctx.drawImage(skill ? sprites.glowGold : sprites.glowCyan, p.x - 14, p.y - p.h / 2 - 14, 28, 28);
     ctx.globalCompositeOperation = 'source-over';
-}
-
-// ═══════════════════════ 僚机 ═══════════════════════
-class Wingman {
-    constructor(i) {
-        this.i = i; this.x = player.x; this.y = player.y + 24; this.cd = 12 + i * 6; this.t = Math.random() * 100; this.active = true;
-    }
-    slot() {
-        const side = this.i % 2 === 0 ? -1 : 1, rank = Math.floor(this.i / 2);
-        return { x: player.x + side * (30 + rank * 22), y: player.y + 10 + rank * 14 };
-    }
-    update() {
-        this.t++;
-        const s = this.slot();
-        this.x += (s.x - this.x) * 0.2;
-        this.y += (s.y - this.y) * 0.2 + Math.sin(this.t * 0.09) * 0.35;
-        if (--this.cd <= 0) {
-            this.cd = Math.max(8, player.getStat('fireRate') * 1.4);
-            const b = new Bullet(this.x, this.y - 6, 0, -13, 2, 7, player.getStat('damage') * 0.35, 0, 1, player.critRate, player.critDamage, 'wing');
-            if (player.eq('homing')) { b.isHoming = true; b.homingTurn = 0.12; }
-            bullets.push(b);
-        }
-    }
-    draw(ctx) {
-        ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.5 + Math.sin(this.t * 0.2) * 0.15;
-        ctx.drawImage(sprites.glowGold, this.x - 9, this.y - 9, 18, 18);
-        ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
-        ctx.drawImage(sprites.wingman, this.x - sprites.wingman.width / 2, this.y - sprites.wingman.height / 2);
-    }
 }
 
 // ═══════════════════════ 子弹 ═══════════════════════
@@ -333,51 +345,79 @@ class Bullet {
             }
         }
         this.x += this.vx; this.y += this.vy;
+        if (this.isP2 && this.y <= this.p2LimitY) { this.active = false; triggerP2Explosion(this.x, this.y, this.damage); return; }
         if (this.y < -20 || this.y > height + 20 || this.x < -20 || this.x > width + 20) this.active = false;
     }
     drawGlow(ctx) {
-        const g = this.color === 'gold' ? sprites.glowGold : (this.color === 'wing' ? sprites.glowGold : sprites.glowCyan);
+        const g = (this.color === 'gold' || this.color === 'wing' || this.color === 'orange' || this.color === 'rfa') ? sprites.glowGold : sprites.glowCyan;
         const s = this.w * 5;
         ctx.drawImage(g, this.x - s / 2, this.y - this.h * 0.9, s, this.h * 1.8);
     }
     draw(ctx) {
         const ang = Math.atan2(this.vx, -this.vy);
-        const core = this.color === 'gold' || this.color === 'wing' ? '#fff3b0' : '#e6fdff';
-        const edge = this.color === 'gold' || this.color === 'wing' ? '#ffd23f' : '#00e5ff';
+        const warm = this.color === 'gold' || this.color === 'wing' || this.color === 'orange' || this.color === 'rfa';
+        const core = warm ? '#fff3b0' : '#e6fdff';
+        const edge = this.color === 'orange' || this.color === 'rfa' ? '#ff9a3c' : (warm ? '#ffd23f' : '#00e5ff');
         if (Math.abs(ang) > 0.05) { ctx.save(); ctx.translate(this.x, this.y); ctx.rotate(ang); ctx.fillStyle = edge; ctx.fillRect(-this.w / 2 - 1, -this.h / 2, this.w + 2, this.h); ctx.fillStyle = core; ctx.fillRect(-this.w / 2, -this.h / 2 + 1, this.w, this.h - 3); ctx.restore(); }
         else { ctx.fillStyle = edge; ctx.fillRect(this.x - this.w / 2 - 1, this.y - this.h / 2, this.w + 2, this.h); ctx.fillStyle = core; ctx.fillRect(this.x - this.w / 2, this.y - this.h / 2 + 1, this.w, this.h - 3); }
     }
 }
 
+// 敌方瞄准点：存在诱饵（SH-3）时优先瞄准诱饵
+function aimPoint() {
+    for (const d of decoys) if (d.active) return d;
+    return player;
+}
+const EBULLET_HP = { normal: 5, homing: 10, big: 12, spiral: 6 };
 class EnemyBullet {
     constructor(x, y, vx, vy, type = 'normal') {
         const k = (DIFF_CONFIG[currentDifficulty].bulletSpd || 1) * (1 + (endlessPressure() - 1) * 0.3);
         this.x = x; this.y = y; this.vx = vx * k; this.vy = vy * k; this.type = type; this.active = true;
-        this.homingTimer = 70;
-        this.sprite = type === 'homing' ? sprites.ebullet_homing : (type === 'big' ? sprites.ebullet_big : sprites.ebullet);
+        this.homingTimer = 70; this.hp = EBULLET_HP[type] || 5;
+        this.sprite = type === 'homing' || type === 'spiral' ? sprites.ebullet_homing : (type === 'big' ? sprites.ebullet_big : sprites.ebullet);
         this.r = type === 'big' ? 6 : 4;
         this.t = Math.random() * 10;
+        this.grazed = false;
     }
+    get damage() { return (this.type === 'homing' ? 12 : (this.type === 'big' ? 16 : 10)) * DIFF_CONFIG[currentDifficulty].dmgMod * endlessPressure(); }
     update() {
         this.t++;
         if (this.type === 'homing' && endingState === 'none' && this.homingTimer > 0) {
             this.homingTimer--;
-            const dx = player.x - this.x, dy = player.y - this.y, dist = Math.sqrt(dx * dx + dy * dy) || 1;
+            const tg = aimPoint();
+            const dx = tg.x - this.x, dy = tg.y - this.y, dist = Math.sqrt(dx * dx + dy * dy) || 1;
             this.vx += (dx / dist) * 0.22; this.vy += (dy / dist) * 0.22;
             const sp = Math.hypot(this.vx, this.vy);
             if (sp > 3.6) { this.vx = this.vx / sp * 3.6; this.vy = this.vy / sp * 3.6; }
         }
         this.x += this.vx; this.y += this.vy;
-        if (this.y > height + 20 || this.y < -40 || this.x < -20 || this.x > width + 20) this.active = false;
-        if (player && !player.demo && player.hp > 0 && Math.abs(this.x - player.x) < player.hitW / 2 + this.r && Math.abs(this.y - (player.y + player.hitOff)) < player.hitH / 2 + this.r) {
-            const dmg = (this.type === 'homing' ? 12 : (this.type === 'big' ? 16 : 10)) * DIFF_CONFIG[currentDifficulty].dmgMod * endlessPressure();
-            player.takeDamage(dmg);
+        if (this.type === 'spiral') this.x += Math.sin(this.t * 0.15) * 0.8;
+        if (this.y > height + 20 || this.y < -40 || this.x < -20 || this.x > width + 20) { this.active = false; return; }
+        // 诱饵吸收
+        for (const d of decoys) {
+            if (d.active && Math.abs(this.x - d.x) < 14 + this.r && Math.abs(this.y - d.y) < 14 + this.r) { d.absorb(this.damage); this.active = false; return; }
+        }
+        if (!player || player.demo || player.hp <= 0) return;
+        const dx = Math.abs(this.x - player.x), dy = Math.abs(this.y - (player.y + player.hitOff));
+        if (dx < player.hitW / 2 + this.r && dy < player.hitH / 2 + this.r) {
+            player.takeDamage(this.damage);
             this.active = false;
             createExplosion(this.x, this.y, '#ff2a55', 6, 'small');
+            return;
+        }
+        // 擦弹（VX-3 魅影被动）
+        const g = player.ship.graze;
+        if (g && !this.grazed && gameState === 'PLAYING' && dx < player.ship.grazeR && dy < player.ship.grazeR) {
+            this.grazed = true;
+            gainSkillEnergy(g, true);
+            stats.grazes = (stats.grazes || 0) + 1;
+            if (particles.length < 300) particles.push(new Particle(this.x, this.y, '#e4c2ff', (this.x - player.x) * 0.1, (this.y - player.y) * 0.1, 12, 'spark'));
+            if (frameCount - player.grazeT > 6) { player.grazeT = frameCount; sfx('graze'); }
         }
     }
+    hurt(n) { this.hp -= n; if (this.hp <= 0 && this.active) { this.active = false; if (particles.length < 320) particles.push(new Particle(this.x, this.y, '#ffffff', 0, 0, 8)); return true; } return false; }
     drawGlow(ctx) {
-        const g = this.type === 'homing' ? sprites.glowViolet : sprites.glowRed;
+        const g = this.type === 'homing' || this.type === 'spiral' ? sprites.glowViolet : sprites.glowRed;
         const s = this.r * 5 + Math.sin(this.t * 0.3) * 2;
         ctx.drawImage(g, this.x - s / 2, this.y - s / 2, s, s);
     }
@@ -396,6 +436,9 @@ function endlessPressure() {
     const c = getCassette();
     return c && c.mode === 'endless' ? 1 + Math.max(0, gameTimeSeconds - 180) / 600 * 0.6 : 1;
 }
+// 伤害数字颜色（按伤害来源）
+const DMG_COLORS = { laser: '#00e5ff', aoe: '#ff9a3c', zap: '#a8f7ff', rail: '#7df9ff', nuke: '#fff3b0', missile: '#e4c2ff', rocket: '#ff9aaf', wingman: '#ffe08a', gt2: '#ffe08a', rfa: '#ffc58a', well: '#c9a2ff' };
+
 class BaseEnemy {
     constructor(x, y, sprite, hpRaw, weight, particleColor) {
         this.x = x; this.y = y; this.sprite = sprite; this.w = sprite.width; this.h = sprite.height;
@@ -449,7 +492,7 @@ class BaseEnemy {
             this._initMods = true;
             if (!this.isHealer && !this.isSpecial && !this.isBoss && !this.isAbyss && !this.isBattery && !this.isKamikaze && !this.noVariant) {
                 const r = Math.random();
-                const healP = 0.07 + (player && player.upgrades ? (player.upgrades.healer_rate || 0) * 0.03 : 0);
+                const healP = 0.07;
                 if (r < healP) this.isHealer = true; else if (r < healP + 0.13) this.isBattery = true;
             }
             this.applyVariant();
@@ -492,7 +535,7 @@ class BaseEnemy {
             for (let i = 0; i < n; i++) particles.push(new Particle(this.x + (Math.random() - 0.5) * this.w * 0.5, this.y + this.h * 0.3, this.particleColor, (Math.random() - 0.5) * 4, Math.random() * 3, 12, 'spark'));
         }
         if (showText && config.dmgText && !isAttract) {
-            const color = isCrit ? '#ffd23f' : (damageType === 'laser' ? '#00e5ff' : (damageType === 'aoe' ? '#ff9a3c' : '#ffffff'));
+            const color = isCrit ? '#ffd23f' : (DMG_COLORS[damageType] || '#ffffff');
             pushFloatingText(this.x + (Math.random() - 0.5) * 16, this.y - this.h / 2 * this.scale, amount, color, false, isCrit);
         }
         if (!isAttract && damageType !== 'laser') sfx('hit');
@@ -520,12 +563,12 @@ class Locator extends BaseEnemy {
         this.baseKey = 'locator'; this.typeKey = isAbyss ? 'LocatorSwarm' : 'Locator';
         this.speed = speedOverride || (isAbyss ? 1.5 : 1.0 + Math.random() * 0.5);
         this.isHealer = isHealer; this.isAbyss = isAbyss;
-        this.wob = Math.random() * TAU;
+        this.wob = Math.random() * TAU; this.vx = 0;
     }
     update() {
         this.baseUpdate();
         this.y += this.speed;
-        this.x += Math.sin(this.age * 0.05 + this.wob) * 0.25;
+        this.x += this.vx + Math.sin(this.age * 0.05 + this.wob) * 0.25;
         this.checkBounds(); this.checkPlayerCollision();
     }
 }
@@ -582,7 +625,8 @@ class Kamikaze extends BaseEnemy {
         } else if (this.state === 'WARN') {
             this.timer--;
             this.x += (Math.random() - 0.5) * (this.vType === 'special' ? 3 : 2);
-            this.aimX = player.x; this.aimY = player.y;
+            const tg = aimPoint();
+            this.aimX = tg.x; this.aimY = tg.y;
             if (this.timer <= 0) {
                 this.state = 'DASH';
                 const dx = this.aimX - this.x, dy = this.aimY - this.y, dist = Math.sqrt(dx * dx + dy * dy) || 1;
@@ -598,6 +642,7 @@ class Kamikaze extends BaseEnemy {
         else this.checkPlayerCollision(false, 26);
     }
     draw(ctx) {
+        if (this.phantom > 0) { this.phantom--; if (this.phantom % 4 < 2) return; }
         if (this.state === 'WARN' && !isAttract && this.timer < this.warnTime - 8) {
             // 冲刺预警线
             const a = 0.25 + 0.35 * (1 - this.timer / this.warnTime);
@@ -629,13 +674,15 @@ class Turret extends BaseEnemy {
     update() {
         this.baseUpdate();
         if (this.y < this.targetY) this.y += 1.8;
-        else if (!levelOverrides.noEnemyFire && !isAttract) {
+        else if (this.drift) this.y += this.drift;
+        if (this.y >= this.targetY && !levelOverrides.noEnemyFire && !isAttract) {
             this.shootTimer--;
             this.charge = this.shootTimer < 18 ? 1 - this.shootTimer / 18 : 0;
             if (this.shootTimer <= 0) {
                 let vx = 0, vy = 3;
                 if (!this.isDumbFire) {
-                    const dx = player.x - this.x, dy = player.y - this.y, dist = Math.sqrt(dx * dx + dy * dy) || 1;
+                    const tg = aimPoint();
+                    const dx = tg.x - this.x, dy = tg.y - this.y, dist = Math.sqrt(dx * dx + dy * dy) || 1;
                     vx = dx / dist * 3; vy = dy / dist * 3;
                 }
                 enemyBullets.push(new EnemyBullet(this.x, this.y + this.h / 2, vx, vy, (this.isAbyss && !this.isDumbFire) ? 'homing' : 'normal'));
@@ -703,50 +750,148 @@ class Tank extends BaseEnemy {
     }
 }
 
+
+// 水晶敌机：高耐久、慢速，击毁后迸出苍白水晶（高额 PT）
+class CrystalLocator extends BaseEnemy {
+    constructor(x, y, speedOverride = null) {
+        const def = WORKSHOP.data.enemies.CrystalLocator;
+        super(x, y, sprites.locator_crystal, def.hp, def.weight, '#e4c2ff');
+        this.typeKey = 'CrystalLocator'; this.noVariant = true; this.isCrystal = true;
+        this.speed = speedOverride || 0.8; this.vx = 0; this.wob = Math.random() * TAU;
+    }
+    update() {
+        this.baseUpdate();
+        this.y += this.speed;
+        this.x += this.vx + Math.sin(this.age * 0.04 + this.wob) * 0.3;
+        if (frameCount % 9 === 0 && particles.length < 280) particles.push(new Particle(this.x + (Math.random() - 0.5) * this.w, this.y + (Math.random() - 0.5) * this.h, Math.random() < 0.5 ? '#ffffff' : '#e4c2ff', 0, 0.3, 18, 'pixel'));
+        this.checkBounds(); this.checkPlayerCollision();
+    }
+    draw(ctx) {
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.35 + Math.sin(frameCount * 0.1 + this.wob) * 0.15;
+        ctx.drawImage(sprites.glowViolet, this.x - this.w, this.y - this.h, this.w * 2, this.h * 2);
+        ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+        super.draw(ctx);
+    }
+}
+
+// 变异炮台：双向螺旋弹幕
+class MutantTurret extends BaseEnemy {
+    constructor(x, y, isAbyss = false) {
+        const def = WORKSHOP.data.enemies.MutantTurret;
+        super(x, y, isAbyss ? sprites.turret_mutant_abyss : sprites.turret_mutant, def.hp * (isAbyss ? 1.5 : 1), def.weight, '#ff9a3c');
+        this.typeKey = 'MutantTurret'; this.noVariant = true; this.isAbyss = isAbyss;
+        this.targetY = 60 + Math.random() * 60; this.spin = Math.random() * TAU;
+        this.fireInterval = Math.round(18 * Math.max(0.7, enemyFireScale())); this.shootTimer = 50;
+    }
+    update() {
+        this.baseUpdate();
+        if (this.y < this.targetY) this.y += 1.4;
+        else if (!levelOverrides.noEnemyFire && !isAttract) {
+            this.spin += 0.11;
+            if (--this.shootTimer <= 0) {
+                for (let k = 0; k < 2; k++) {
+                    const a = this.spin + k * Math.PI;
+                    enemyBullets.push(new EnemyBullet(this.x, this.y + 4, Math.cos(a) * 2.6, Math.abs(Math.sin(a)) * 2.6 + 0.9, 'spiral'));
+                }
+                this.shootTimer = this.fireInterval;
+            }
+        }
+        this.checkBounds(); this.checkPlayerCollision();
+    }
+    draw(ctx) {
+        super.draw(ctx);
+        ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.6;
+        const px = this.x + Math.cos(this.spin) * 8, py = this.y + 4 + Math.abs(Math.sin(this.spin)) * 6;
+        ctx.drawImage(sprites.glowGold, px - 6, py - 6, 12, 12);
+        ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    }
+}
+
 // ═══════════════════════ Boss：废铁主宰者 ═══════════════════════
 class BossScrapDominator extends BaseEnemy {
-    constructor(x, y, tier = 1) {
+    constructor(x, y, tier = 1, mk = 1) {
         initSprites();
-        super(x, y, sprites.boss_scrap, 1, 100, '#b45cff');
+        const mk2 = mk >= 2;
+        super(x, y, mk2 ? sprites.boss_mk2 : sprites.boss_scrap, 1, 100, '#b45cff');
         const d = DIFF_CONFIG[currentDifficulty];
-        this.hp = d.bossHp * (1 + (tier - 1) * 0.75); this.maxHp = this.hp;
-        this.typeKey = 'Boss'; this.tier = tier;
+        this.hp = d.bossHp * (1 + (tier - 1) * 0.75) * (mk2 ? 1.35 : 1); this.maxHp = this.hp;
+        this.typeKey = 'Boss'; this.tier = tier; this.mk = mk;
         this.phase = 1; this.state = 'ENTER'; this.timer = 120; this.targetX = width / 2; this.anchorY = 118;
         this.isSpecial = true; this.isBoss = true; this.noVariant = true;
         this.laserWarnTimer = 0; this.laserFireTimer = 0; this.laserX = x;
         this.attackCount = 0; this.spinAngle = 0; this.hoverT = 0;
-        EventBus.emit('BOSS_SPAWNED', { boss: this, name: tier > 1 ? `废铁主宰者 MK.${tier}` : '废铁主宰者' });
+        this.immune = 0; this.dashVX = 0; this.dashVY = 0; this.aimX = x; this.aimY = height;
+        this.rushPass = 0; this.lastAttack = '';
+        this.cdScale = [1, 0.85, 0.65, 0.55][currentDifficulty] * (mk2 ? 0.9 : 1);
+        this.name = mk2 ? '主宰者 MK.II' : (tier > 1 ? `废铁主宰者 MK.${tier}` : '废铁主宰者');
+        EventBus.emit('BOSS_SPAWNED', { boss: this, name: this.name });
     }
+    get red() { return this.phase >= 3; }
+    // 各阶段的招式权重
     pickAttack() {
-        const roll = Math.random();
-        this.attackCount++;
-        if (this.phase === 1) {
-            if (roll < 0.3) { this.state = 'ATTACK_SPAWN'; this.timer = 45; }
-            else if (roll < 0.65) { this.state = 'ATTACK_RING'; this.timer = 75; }
-            else { this.state = 'ATTACK_AIMED'; this.timer = 90; }
-        } else {
-            if (roll < 0.18) { this.state = 'ATTACK_SPAWN'; this.timer = 45; }
-            else if (roll < 0.4) { this.state = 'ATTACK_SPIRAL'; this.timer = 150; }
-            else if (roll < 0.65) { this.state = 'ATTACK_LASER'; this.laserWarnTimer = 70; this.laserFireTimer = 70; this.laserX = player.x; }
-            else if (roll < 0.82) { this.state = 'ATTACK_TURRETS'; this.timer = 30; }
-            else { this.state = 'ATTACK_AIMED'; this.timer = 90; }
+        const tables = {
+            1: [['SPAWN', 0.22], ['RING', 0.28], ['AIMED', 0.22], ['LASER', 0.18], ['CHARGE', 0.10]],
+            2: [['SPAWN', 0.12], ['RING', 0.20], ['SPIRAL', 0.22], ['LASER', 0.16], ['CHARGE', 0.12], ['TURRETS', 0.08], ['AIMED', 0.10]],
+            3: [['SPAWN', 0.14], ['RING', 0.18], ['SPIRAL', 0.18], ['RUSH', 0.16], ['CHARGE', 0.14], ['LASER', 0.10], ['AIMED', 0.10]]
+        };
+        const tbl = tables[Math.min(3, this.phase)];
+        let pick = tbl[0][0];
+        for (let tries = 0; tries < 3; tries++) {
+            let r = Math.random(), acc = 0;
+            for (const [n, w] of tbl) { acc += w; if (r <= acc) { pick = n; break; } }
+            if (pick !== this.lastAttack) break;
         }
+        this.lastAttack = pick; this.attackCount++;
+        switch (pick) {
+            case 'SPAWN': this.state = 'ATTACK_SPAWN'; this.timer = 45; break;
+            case 'RING': this.state = 'ATTACK_RING'; this.timer = 75; break;
+            case 'AIMED': this.state = 'ATTACK_AIMED'; this.timer = 90; break;
+            case 'SPIRAL': this.state = 'ATTACK_SPIRAL'; this.timer = 150; break;
+            case 'TURRETS': this.state = 'ATTACK_TURRETS'; this.timer = 30; break;
+            case 'LASER': this.state = 'ATTACK_LASER'; this.laserWarnTimer = 70; this.laserFireTimer = 70; this.laserX = aimPoint().x; break;
+            case 'CHARGE': this.state = 'CHARGE_WARN'; this.timer = 65; sfx('warning'); break;
+            case 'RUSH': this.state = 'RUSH'; this.rushPass = 0; this.dashVX = this.x < width / 2 ? 8 : -8; this.timer = 0; break;
+        }
+    }
+    rest(t) { this.state = 'HOVER'; this.timer = Math.round(t * this.cdScale); }
+    enterPhase(n) {
+        this.phase = n;
+        if (n >= 3) this.sprite = this.mk >= 2 ? sprites.boss_mk2_phase2 : sprites.boss_scrap_phase2;
+        this.immune = 60;
+        triggerShake(18, 30); hitStop(8); flashScreen(n >= 3 ? '255,42,85' : '180,92,255', 0.55);
+        createExplosion(this.x, this.y, n >= 3 ? '#ff2a55' : '#b45cff', 44, 'big');
+        enemyBullets.length = 0;
+        // 阶段掉落：2 能量 + 1 修复
+        for (let i = 0; i < 2; i++) items.push(new Item(this.x + (i ? 24 : -24), this.y + 20, 'energy', 20));
+        items.push(new Item(this.x, this.y + 30, 'hp', { isElite: false }));
+        if (n === 3) {
+            // 半血爆发：召唤三架高威胁游荡机 + 12 发追踪弹
+            for (let i = 0; i < 3; i++) window.spawnEnemyByType('WandererHigh', width * (0.25 + i * 0.25), { y: this.y + 10, side: null });
+            for (let i = 0; i < 12; i++) { const a = TAU / 12 * i; enemyBullets.push(new EnemyBullet(this.x, this.y, Math.cos(a) * 2.2, Math.sin(a) * 2.2, 'homing')); }
+        }
+        this.state = 'HOVER'; this.timer = 70;
+        EventBus.emit('BOSS_PHASE', { phase: n });
+        sfx('bossPhase');
+    }
+    takeDamage(amount, showText = true, isCrit = false, damageType = 'normal') {
+        if (this.immune > 0) { if (showText && config.dmgText && frameCount % 6 === 0 && !isAttract) pushFloatingText(this.x + (Math.random() - 0.5) * 40, this.y - 30, 'IMMUNE', '#7d86b8', false, false, '', 6); return; }
+        if (this.state === 'CHARGE_DASH') amount *= 0.2;   // 冲锋时装甲闭合
+        super.takeDamage(amount, showText, isCrit, damageType);
     }
     update() {
         if (endingState === 'bossDead' || this.hp <= 0) return;
         this.age++; if (this.flash > 0) this.flash--;
-        this.spinAngle += this.phase === 2 ? 0.05 : 0.025;
+        if (this.immune > 0) this.immune--;
+        this.spinAngle += this.red ? 0.05 : 0.025;
         const noFire = levelOverrides.noEnemyFire;
-
-        if (this.phase === 1 && this.hp < this.maxHp * 0.5) {
-            this.phase = 2; this.sprite = sprites.boss_scrap_phase2;
-            triggerShake(18, 30); hitStop(8); flashScreen('255,42,85', 0.6);
-            createExplosion(this.x, this.y, '#ff2a55', 50, 'big');
-            enemyBullets.length = 0;
-            this.state = 'HOVER'; this.timer = 70;
-            EventBus.emit('BOSS_PHASE', { phase: 2 });
-            sfx('bossPhase');
+        const pct = this.hp / this.maxHp;
+        if (this.state !== 'CHARGE_DASH' && this.state !== 'CHARGE_RETURN') {
+            if (this.phase === 1 && pct < 0.75) this.enterPhase(2);
+            else if (this.phase === 2 && pct < 0.5) this.enterPhase(3);
+            else if (this.phase === 3 && pct < 0.25) this.enterPhase(4);
         }
+        const tg = aimPoint();
 
         if (this.state === 'ENTER') {
             this.y += 1.1;
@@ -754,52 +899,51 @@ class BossScrapDominator extends BaseEnemy {
         } else if (this.state === 'HOVER') {
             this.hoverT++;
             this.x += (this.targetX - this.x) * 0.025;
-            this.y = this.anchorY + Math.sin(this.hoverT * 0.03) * 8;
+            this.y += (this.anchorY + Math.sin(this.hoverT * 0.03) * 8 - this.y) * 0.1;
             this.timer--;
             if (this.timer <= 0 && !noFire) this.pickAttack();
             if (Math.abs(this.targetX - this.x) < 10 && Math.random() < 0.03) this.targetX = 70 + Math.random() * (width - 140);
         } else if (this.state === 'ATTACK_SPAWN') {
-            this.timer--;
-            if (this.timer === 0) {
+            if (--this.timer === 0) {
                 if (currentDifficulty >= 2) {
                     const colW = width / 5;
                     for (let i = 1; i <= 4; i++) { const e = new Locator(colW * i, this.y + 40, true, false, 2.0); e.weight *= 1.5; e.isBossMinion = true; enemies.push(e); }
                 } else {
                     for (let i = 0; i < 4; i++) { const e = new Locator(this.x + (i - 1.5) * 36, this.y + 40); e.weight *= 1.5; e.isBossMinion = true; enemies.push(e); }
                 }
-                this.state = 'HOVER'; this.timer = 70;
+                this.rest(70);
             }
         } else if (this.state === 'ATTACK_RING') {
             this.timer--;
             if (this.timer % 15 === 0) {
-                const n = (this.phase === 1 ? 12 : 16) + (currentDifficulty >= 2 ? 4 : 0), off = (this.timer / 15) * 0.22;
+                const n = (this.phase === 1 ? 12 : 16) + (currentDifficulty >= 2 ? 4 : 0) + (this.mk >= 2 ? 4 : 0), off = (this.timer / 15) * 0.22;
                 for (let i = 0; i < n; i++) { const a = TAU / n * i + off; enemyBullets.push(new EnemyBullet(this.x, this.y, Math.cos(a) * 2.6, Math.sin(a) * 2.6)); }
                 sfx('shoot');
             }
-            if (this.timer <= 0) { this.state = 'HOVER'; this.timer = 90; }
+            if (this.timer <= 0) this.rest(90);
         } else if (this.state === 'ATTACK_AIMED') {
             // 两翼炮舱交替瞄准扇射
             this.timer--;
             if (this.timer % 22 === 0) {
                 const side = (this.timer / 22) % 2 ? -1 : 1;
                 const gx = this.x + side * 36, gy = this.y + 30;
-                const base = Math.atan2(player.y - gy, player.x - gx);
-                const n = (this.phase === 1 ? 3 : 5) + (currentDifficulty >= 3 ? 2 : 0);
+                const base = Math.atan2(tg.y - gy, tg.x - gx);
+                const n = (this.phase <= 2 ? 3 : 5) + (currentDifficulty >= 3 ? 2 : 0);
                 for (let i = 0; i < n; i++) { const a = base + (i - (n - 1) / 2) * 0.18; enemyBullets.push(new EnemyBullet(gx, gy, Math.cos(a) * 3.4, Math.sin(a) * 3.4, i === (n - 1) / 2 ? 'big' : 'normal')); }
             }
-            if (this.timer <= 0) { this.state = 'HOVER'; this.timer = 80; }
+            if (this.timer <= 0) this.rest(80);
         } else if (this.state === 'ATTACK_SPIRAL') {
             this.timer--;
             if (this.timer % 5 === 0) {
-                for (let k = 0; k < 3; k++) { const a = this.spinAngle * 3 + k * TAU / 3; enemyBullets.push(new EnemyBullet(this.x, this.y, Math.cos(a) * 2.4, Math.sin(a) * 2.4)); }
+                const arms = this.phase >= 4 || this.mk >= 2 ? 4 : 3;
+                for (let k = 0; k < arms; k++) { const a = this.spinAngle * 3 + k * TAU / arms; enemyBullets.push(new EnemyBullet(this.x, this.y, Math.cos(a) * 2.4, Math.sin(a) * 2.4, this.mk >= 2 && k % 2 ? 'spiral' : 'normal')); }
             }
-            if (this.timer <= 0) { this.state = 'HOVER'; this.timer = 80; }
+            if (this.timer <= 0) this.rest(80);
         } else if (this.state === 'ATTACK_TURRETS') {
-            this.timer--;
-            if (this.timer === 0) {
+            if (--this.timer === 0) {
                 window.spawnEnemyByType('TurretSwarm', 40, { y: 60, isDumbFire: true, fireInterval: 36 });
                 window.spawnEnemyByType('TurretSwarm', width - 40, { y: 60, isDumbFire: true, fireInterval: 36 });
-                this.state = 'HOVER'; this.timer = 90;
+                this.rest(90);
             }
         } else if (this.state === 'ATTACK_LASER') {
             this.x += (this.laserX - this.x) * 0.06;
@@ -809,32 +953,84 @@ class BossScrapDominator extends BaseEnemy {
             } else if (this.laserFireTimer > 0) {
                 this.laserFireTimer--;
                 if (Math.abs(player.x - this.x) < 26 && player.y > this.y) player.takeDamage(20 * DIFF_CONFIG[currentDifficulty].dmgMod, false, 'special');
+                for (const dcy of decoys) if (dcy.active && Math.abs(dcy.x - this.x) < 26) dcy.absorb(4);
                 triggerShake(3, 2);
                 if (frameCount % 3 === 0) particles.push(new Particle(this.x + (Math.random() - 0.5) * 40, height - 4, '#ff2a55', (Math.random() - 0.5) * 6, -Math.random() * 6, 16, 'spark'));
-            } else { this.state = 'HOVER'; this.timer = 90; this.targetX = 70 + Math.random() * (width - 140); }
+            } else { this.rest(90); this.targetX = 70 + Math.random() * (width - 140); }
+        } else if (this.state === 'CHARGE_WARN') {
+            // 蓄力：前 40 帧持续追踪，之后锁定冲锋方向
+            this.timer--;
+            if (this.timer > 25) { this.aimX = tg.x; this.aimY = Math.max(tg.y, this.y + 120); }
+            this.x += (Math.random() - 0.5) * 2;
+            if (this.timer <= 0) {
+                const sp = 14 + currentDifficulty * 1.5;
+                const dx = this.aimX - this.x, dy = this.aimY - this.y, d = Math.hypot(dx, dy) || 1;
+                this.dashVX = dx / d * sp; this.dashVY = dy / d * sp;
+                this.state = 'CHARGE_DASH'; this.timer = 0;
+                triggerShake(6, 10); sfx('explodeL');
+            }
+        } else if (this.state === 'CHARGE_DASH') {
+            this.x += this.dashVX; this.y += this.dashVY; this.timer++;
+            // 冲锋路径上的己方小兵直接碾碎
+            for (const e of enemies) if (e !== this && e.active && !e.isBoss && (e.x - this.x) ** 2 + (e.y - this.y) ** 2 < 1600) e.die(false);
+            if (currentDifficulty >= 2 && this.timer % 4 === 0) {
+                enemyBullets.push(new EnemyBullet(this.x - 20, this.y, -1.6, 0.6));
+                enemyBullets.push(new EnemyBullet(this.x + 20, this.y, 1.6, 0.6));
+            }
+            if (frameCount % 2 === 0) particles.push(new Particle(this.x + (Math.random() - 0.5) * 50, this.y - 30, this.red ? '#ff2a55' : '#b45cff', -this.dashVX * 0.2, -this.dashVY * 0.2, 16, 'spark'));
+            if (this.y > height - 70 || this.x < 30 || this.x > width - 30 || this.timer > 60) { this.state = 'CHARGE_RETURN'; triggerShake(10, 12); createExplosion(this.x, this.y + 30, '#ffd23f', 18); }
+        } else if (this.state === 'CHARGE_RETURN') {
+            this.x += (clamp(this.x, 70, width - 70) - this.x) * 0.1;
+            this.y += (this.anchorY - this.y) * 0.06;
+            if (Math.abs(this.y - this.anchorY) < 4) this.rest(70);
+        } else if (this.state === 'RUSH') {
+            // 横扫：两趟往返，沿途扇形下压
+            this.x += this.dashVX; this.timer++;
+            this.y += (this.anchorY + 40 - this.y) * 0.08;
+            if (this.timer % 15 === 0) {
+                for (let i = 0; i < 5; i++) { const a = Math.PI / 2 + (i - 2) * 0.22; enemyBullets.push(new EnemyBullet(this.x, this.y + 30, Math.cos(a) * 3, Math.sin(a) * 3)); }
+            }
+            if ((this.dashVX > 0 && this.x > width - 60) || (this.dashVX < 0 && this.x < 60)) {
+                this.dashVX *= -1; this.rushPass++;
+                if (this.rushPass >= 2) { this.rest(80); this.targetX = width / 2; }
+            }
         }
-        if (player && !player.demo) this.checkPlayerCollision(false, 40);
+        // 冲锋结束回收时装甲闭合、不造成撞击伤害（避免冲锋后的连续判定）
+        if (player && !player.demo && this.state !== 'CHARGE_RETURN') this.checkPlayerCollision(false, this.state === 'CHARGE_DASH' ? 34 : 40);
     }
     onBossDefeated() { EventBus.emit('BOSS_DEFEATED', { boss: this }); }
     draw(ctx) {
+        const red = this.red;
         // 轨道浮游节点
         const n = 6, R = 58;
         ctx.globalCompositeOperation = 'lighter';
         for (let i = 0; i < n; i++) {
             const a = this.spinAngle + TAU / n * i;
             const px = this.x + Math.cos(a) * R, py = this.y + Math.sin(a) * R * 0.45;
-            ctx.drawImage(this.phase === 2 ? sprites.glowRed : sprites.glowViolet, px - 7, py - 7, 14, 14);
+            ctx.drawImage(red ? sprites.glowRed : sprites.glowViolet, px - 7, py - 7, 14, 14);
         }
-        const pulse = 0.5 + Math.sin(this.age * 0.12) * 0.25;
+        const pulse = (this.phase === 4 ? 0.7 : 0.5) + Math.sin(this.age * (this.phase === 4 ? 0.25 : 0.12)) * 0.25;
         ctx.globalAlpha = pulse;
-        ctx.drawImage(this.phase === 2 ? sprites.glowRed : sprites.glowCyan, this.x - 40, this.y - 46, 80, 80);
+        ctx.drawImage(red ? sprites.glowRed : (this.mk >= 2 ? sprites.glowGold : sprites.glowCyan), this.x - 40, this.y - 46, 80, 80);
+        if (this.immune > 0) { ctx.globalAlpha = 0.35 + (this.immune % 8 < 4 ? 0.25 : 0); ctx.drawImage(sprites.glowWhite, this.x - 60, this.y - 60, 120, 120); }
         ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
-        ctx.drawImage(this.flash > 0 ? flashOf(this.sprite) : this.sprite, this.x - this.w / 2, this.y - this.h / 2 + 6);
+        // 冲锋预警通道
+        if (this.state === 'CHARGE_WARN' && endingState === 'none') {
+            const k = 1 - this.timer / 65, ang = Math.atan2(this.aimY - this.y, this.aimX - this.x);
+            ctx.save(); ctx.translate(this.x, this.y); ctx.rotate(ang - Math.PI / 2);
+            ctx.fillStyle = `rgba(255,42,85,${0.1 + k * 0.22 + (frameCount % 6 < 3 ? 0.08 : 0)})`;
+            ctx.fillRect(-this.w / 2, 0, this.w, height * 1.5);
+            ctx.fillStyle = `rgba(255,210,63,${0.4 + k * 0.5})`;
+            for (let yy = 30 + (frameCount * 4) % 40; yy < height * 1.5; yy += 40) { ctx.fillRect(-10, yy, 20, 3); ctx.fillRect(-6, yy + 4, 12, 3); }
+            ctx.restore();
+        }
+        const shake = this.state === 'CHARGE_WARN' ? (Math.random() - 0.5) * 3 : 0;
+        ctx.drawImage(this.flash > 0 ? flashOf(this.sprite) : this.sprite, this.x - this.w / 2 + shake, this.y - this.h / 2 + 6);
         for (let i = 0; i < n; i++) {
             const a = this.spinAngle + TAU / n * i;
             if (Math.sin(a) < 0) continue;
             const px = this.x + Math.cos(a) * R, py = this.y + Math.sin(a) * R * 0.45;
-            ctx.fillStyle = this.phase === 2 ? '#ff2a55' : '#b45cff'; ctx.fillRect(px - 3, py - 3, 6, 6);
+            ctx.fillStyle = red ? '#ff2a55' : '#b45cff'; ctx.fillRect(px - 3, py - 3, 6, 6);
             ctx.fillStyle = '#ffffff'; ctx.fillRect(px - 1, py - 2, 2, 2);
         }
         if (this.state === 'ATTACK_LASER' && endingState === 'none') {
@@ -866,6 +1062,7 @@ class Item {
         if (type === 'hp') this.sprite = sprites.hp;
         else if (type === 'pt_core') this.sprite = sprites.pt_core;
         else if (type === 'energy') this.sprite = sprites.energy_crystal;
+        else if (type === 'crystal') this.sprite = sprites.pale_crystal;
         else this.sprite = sprites.pt_shard;
         this.w = this.sprite.width; this.h = this.sprite.height;
         this.seed = Math.random() * 10;
@@ -895,17 +1092,22 @@ class Item {
         } else this.y += this.vy;
         if (distSq < 26 * 26) {
             this.active = false;
-            if (this.type.startsWith('pt')) {
+            if (this.type === 'crystal') {
+                player.pt += this.value; stats.ptEarned += this.value; stats.crystals = (stats.crystals || 0) + 1;
+                EventBus.emit('PT_GAINED', { amount: this.value, big: true });
+                pushFloatingText(player.x, player.y - 30, '+' + this.value.toFixed(1), '#e4c2ff', false, false, '', 7);
+                if (!isAttract) sfx('pickupEnergy');
+            } else if (this.type.startsWith('pt')) {
                 player.pt += this.value; stats.ptEarned += this.value;
                 EventBus.emit('PT_GAINED', { amount: this.value });
                 if (!isAttract) sfx('pickup');
             } else if (this.type === 'hp') {
-                const amt = this.value.isElite ? player.maxHp * 0.6 : player.maxHp * (0.20 + (player.upgrades.heal_up || 0) * 0.05);
+                const amt = this.value.isElite ? player.maxHp * 0.6 : player.maxHp * 0.15 * (1 + (player.upgrades.heal_up || 0) * 0.5) * (player.ship.healMul || 1);
                 player.heal(amt, this.value.isElite);
                 if (!isAttract) sfx('pickupHP');
                 for (let i = 0; i < 12; i++) particles.push(new Particle(player.x, player.y, '#3dff8a', Math.cos(i / 12 * TAU) * 2.5, Math.sin(i / 12 * TAU) * 2.5, 18, 'spark'));
             } else if (this.type === 'energy') {
-                gainSkillEnergy(this.value + (player.upgrades.rapid_charge || 0) * 5);
+                gainSkillEnergy(this.value);
                 pushFloatingText(player.x, player.y - 30, '+ENG', '#00e5ff', false, false, '', 7);
                 if (!isAttract) sfx('pickupEnergy');
             }
@@ -922,7 +1124,7 @@ class Item {
         if (this.life < 120 && this.life % 10 < 5) return;
         const bob = Math.sin(frameCount * 0.12 + this.seed) * 2;
         if (this.type !== 'pt_shard') {
-            const g = this.type === 'hp' ? sprites.glowGreen : (this.type === 'energy' ? sprites.glowCyan : sprites.glowGold);
+            const g = this.type === 'hp' ? sprites.glowGreen : (this.type === 'energy' ? sprites.glowCyan : (this.type === 'crystal' ? sprites.glowViolet : sprites.glowGold));
             ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.55;
             ctx.drawImage(g, this.x - 14, this.y - 14 + bob, 28, 28);
             ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
@@ -1051,7 +1253,7 @@ function createExplosion(x, y, col, count, size = 'mid') {
 }
 
 function triggerAOE(x, y, exDmg = null, exR = null) {
-    const level = player.upgrades.aoe || 0;
+    const level = player.eq('aoe');
     if (level === 0 && exDmg === null) return;
     const radius = exR !== null ? exR : (40 + level * 15);
     const dmg = exDmg !== null ? exDmg : player.damage * (level * 0.2);
@@ -1067,6 +1269,16 @@ function triggerAOE(x, y, exDmg = null, exR = null) {
     if (level >= 3 && exDmg === null) {
         for (const b of enemyBullets) if (b.active && (b.x - x) ** 2 + (b.y - y) ** 2 < (radius + 8) ** 2) { b.active = false; particles.push(new Particle(b.x, b.y, '#ffffff', 0, 0, 6)); }
     }
+}
+
+// 原型二式：短程爆破弹
+function triggerP2Explosion(x, y, dmg) {
+    const r = 24, d = dmg * (currentDifficulty === 3 ? 0.6 : 0.75);
+    effects.push(new RingFX(x, y, r, '#ff9a3c', 10, 2));
+    effects.push(new FlashFX(x, y, 16, sprites.glowGold, 7));
+    if (particles.length < 300) for (let i = 0; i < 4; i++) particles.push(new Particle(x, y, Math.random() < 0.5 ? '#ff9a3c' : '#fff3b0', (Math.random() - 0.5) * 4, (Math.random() - 0.5) * 4, 12, 'spark'));
+    for (const e of enemies) if (e.active && e.hp > 0 && (e.x - x) ** 2 + (e.y - y) ** 2 < (r + e.w * e.scale / 2) ** 2) e.takeDamage(d, Math.random() < 0.3, false, 'aoe');
+    for (const b of enemyBullets) if (b.active && (b.x - x) ** 2 + (b.y - y) ** 2 < r * r) b.hurt(5);
 }
 
 // ═══════════════════════ 霓虹幻灭：撞击冲击波 ═══════════════════════

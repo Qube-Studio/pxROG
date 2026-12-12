@@ -1,8 +1,8 @@
 // === config.js ===
-// 纯净数据库：系统级开关、难度/稀有度枚举、商品静态文本与像素贴图矩阵
+// 纯净数据库：系统级开关、难度/稀有度枚举、机体 / 僚机 / 副武器 / 科技树文本、商品静态文本与像素贴图矩阵
 // （数值与关卡逻辑由 mod_workshop.js 管理，可在「数据工坊」内热修改）
 
-const GAME_VERSION = 'V5.0';
+const GAME_VERSION = 'V6.0';
 
 // ── 玩家可调设置（会持久化到 localStorage） ──
 const DEFAULT_CONFIG = {
@@ -16,11 +16,12 @@ const DEFAULT_CONFIG = {
 const config = Object.assign({}, DEFAULT_CONFIG);
 
 // ── 难度 ──
+// hpMul：机体耐久倍率；hpCap：关卡推进带来的敌机血量成长上限
 const DIFF_CONFIG = [
-    { name: "新兵", en: "ROOKIE",    desc: "敌机更脆，算力掉落 +20%。适合熟悉操作。", hpMod: 0.8, dmgMod: 0.8, spawnMod: 0.8, ptMod: 1.2, fireMod: 1.2, bulletSpd: 0.9, p_hp: 100, p_dmg: 12, maxEnemies: 24, bossHp: 4200 },
-    { name: "老手", en: "VETERAN",   desc: "标准战斗强度。通关后解锁「深渊」。",       hpMod: 1.0, dmgMod: 1.0, spawnMod: 1.0, ptMod: 1.0, fireMod: 1.0, bulletSpd: 1.0, p_hp: 100, p_dmg: 12, maxEnemies: 36, bossHp: 5600 },
-    { name: "精英", en: "ELITE",     desc: "集群敌机加入，火力与血量全面提升。",       hpMod: 1.35, dmgMod: 1.15, spawnMod: 1.3, ptMod: 1.0, fireMod: 0.8, bulletSpd: 1.12, p_hp: 100, p_dmg: 12, maxEnemies: 50, bossHp: 7600 },
-    { name: "深渊", en: "ABYSS",     desc: "残血开局、物价上浮 20%、承伤 +25%。",     hpMod: 1.5, dmgMod: 1.25, spawnMod: 1.5, ptMod: 0.85, fireMod: 0.66, bulletSpd: 1.22, p_hp: 80,  p_dmg: 10, maxEnemies: 70, bossHp: 9200 }
+    { name: "新兵", en: "ROOKIE",  desc: "敌机更脆，算力掉落 +20%。适合熟悉机体与武装。", hpMod: 0.8, dmgMod: 0.8, spawnMod: 0.8, ptMod: 1.2, fireMod: 1.2, bulletSpd: 0.9, hpMul: 1, p_dmg: 12, maxEnemies: 24, bossHp: 4500, hpCap: 2.0 },
+    { name: "老手", en: "VETERAN", desc: "标准战斗强度。推荐首次通关使用。",               hpMod: 1.0, dmgMod: 1.0, spawnMod: 1.0, ptMod: 1.0, fireMod: 1.0, bulletSpd: 1.0, hpMul: 1, p_dmg: 12, maxEnemies: 36, bossHp: 6000, hpCap: 2.5 },
+    { name: "精英", en: "ELITE",   desc: "集群敌机加入，火力与血量全面提升。",             hpMod: 1.35, dmgMod: 1.1, spawnMod: 1.3, ptMod: 1.0, fireMod: 0.8, bulletSpd: 1.12, hpMul: 1, p_dmg: 12, maxEnemies: 50, bossHp: 8400, hpCap: 3.0 },
+    { name: "深渊", en: "ABYSS",   desc: "机体耐久 -15%、物价上浮 20%、承伤 +20%。",       hpMod: 1.5, dmgMod: 1.2, spawnMod: 1.5, ptMod: 0.9, fireMod: 0.66, bulletSpd: 1.22, hpMul: 0.85, p_dmg: 10, maxEnemies: 70, bossHp: 10000, hpCap: 3.5 }
 ];
 
 const RARITY = {
@@ -31,60 +32,148 @@ const RARITY = {
 };
 const TYPE_TAGS = { equip: '模块', stat: '属性', utility: '辅助', upgrade: '超频' };
 
+// ══════════════════════════════════════════════════════
+//  机体（数值见工坊 ships）
+// ══════════════════════════════════════════════════════
+const SHIP_ORDER = ['rt1', 'rtg2', 'vx3', 'hb4'];
+const SHIPS_TEXT = {
+    rt1:  { name: '拯救者', en: 'RT-1 RESCUER', role: '均衡', color: '#00e5ff',
+            desc: '三组独立僚机、两组双联副武器，插槽最多，什么打法都能接住。',
+            passive: '急救协议', passiveDesc: '修复包回复量 +30%' },
+    rtg2: { name: '双子座', en: 'RTG-II GEMINI', role: '火力', color: '#3dff8a',
+            desc: '双联主炮全伤害齐射，两架僚机锁定同一目标；副武器挂点只有一个。',
+            passive: '双联主炮', passiveDesc: '主炮两路齐射，激光改为双束' },
+    vx3:  { name: '魅影', en: 'VX-3 PHANTOM', role: '机动', color: '#b45cff',
+            desc: '体型最小、速度最快，靠擦弹给超载充能；耐久最低，容错很小。',
+            passive: '擦弹充能', passiveDesc: '敌弹贴身掠过时为超载充能' },
+    hb4:  { name: '堡垒', en: 'HB-4 BASTION', role: '重装', color: '#ffd23f',
+            desc: '重型主炮射速慢、单发伤害高；开局自带护甲，休整期持续加固。移动迟缓、插槽最少。',
+            passive: '壁垒', passiveDesc: '开局 50 护甲，每次休整 +25（上限 150）' }
+};
+
+// ══════════════════════════════════════════════════════
+//  僚机与副武器（数值见工坊 arsenal）
+//  mode: auto = 自动作战；manual = 手动发射，消耗 PT 并进入冷却
+// ══════════════════════════════════════════════════════
+const WINGMAN_TYPES = {
+    as1:  { code: 'AS-1',   name: '蜂刺', mode: 'auto',   color: '#ffd23f',
+            desc: '自爆僚机。环绕待命，预判弧线俯冲撞击敌机，撞毁后自动重新部署。' },
+    ds1:  { code: 'DS-1',   name: '盾卫', mode: 'auto',   color: '#00e5ff',
+            desc: '拦截僚机。伴飞护卫，定时射出拦截弹击落威胁最大的敌弹；出现自爆机时集火拦截。' },
+    gt2:  { code: 'GT-2',   name: '浮游炮', mode: 'auto', color: '#a8f7ff',
+            desc: '射击僚机。跟随主炮节奏，自动瞄准前方最近的敌机，继承暴击与追踪。' },
+    mr5:  { code: 'MR-5',   name: '织补', mode: 'auto',   color: '#3dff8a',
+            desc: '维修僚机。脱战 2.5 秒后持续修复机体，并扩大拾取范围。' },
+    pnam: { code: 'PNAM-1', name: '寂星', mode: 'manual', color: '#b9c1e6',
+            desc: '核打击无人机。后撤蓄力后高速冲锋，接触敌机即核爆并清除敌弹。蓄力阶段被击中只会小爆。' },
+    sh3:  { code: 'SH-3',   name: '蜃楼', mode: 'manual', color: '#e4c2ff',
+            desc: '诱饵僚机。投放全息诱饵，敌机改为瞄准诱饵、自爆机转向撞击，诱饵还会吸收子弹。' }
+};
+const SUBWEAPON_TYPES = {
+    rfa:     { code: 'RF-A',    name: '速射机枪', mode: 'auto',   color: '#ff9a3c',
+               desc: '自动机枪。持续点射威胁最大的敌机，单发伤害低、射速高。' },
+    ts7:     { code: 'TS-7',    name: '雷暴',     mode: 'auto',   color: '#a8f7ff',
+               desc: '特斯拉线圈。周期放电攻击附近敌机，电弧可在敌机之间跳跃。射程较短。' },
+    avenger: { code: 'AVENGER', name: '复仇者',   mode: 'manual', color: '#b45cff',
+               desc: '制导导弹。同组导弹锁定同一目标，加速追踪并爆炸溅射。' },
+    asr:     { code: 'ASR-1',   name: '鳄鱼',     mode: 'manual', color: '#ff2a55',
+               desc: '火箭弹巢。齐射 4 枚，展开后平行推进；爆炸摧毁范围内敌弹，碰到敌弹也会引爆。' },
+    rg2:     { code: 'RG-2',    name: '裂空',     mode: 'manual', color: '#00e5ff',
+               desc: '磁轨炮。短暂充能后贯穿整列，伤害沿途所有敌机并抹除弹道上的敌弹。' },
+    gw9:     { code: 'GW-9',    name: '奇点',     mode: 'manual', color: '#e4c2ff',
+               desc: '引力井。射出后展开奇点，吞噬敌弹、牵引并磨损敌机，结束时坍缩爆炸。' }
+};
+// 主炮可选型（机库中选择，占用核心插槽）
+const PRIMARY_TYPES = {
+    none:   { code: 'VULCAN', name: '标准机炮', color: '#ffffff', desc: '直射机炮。无需插槽，可在终端里继续改装。' },
+    proto2: { code: 'P-2',    name: '原型二式', color: '#ff9a3c', desc: '短程爆破弹。飞行到 40% 屏高或命中时爆炸，爆炸可以击落敌弹。占 2 插槽。' }
+};
+const ARSENAL_LABEL = { auto: '自动', manual: '手动' };
+
+// ══════════════════════════════════════════════════════
+//  科技树（局内用 PT 解锁；核心等级决定分支可升到几级，Lv.4 解锁特化）
+// ══════════════════════════════════════════════════════
+const TECH_TREE = [
+    { id: 'root',      branch: 'root', maxLevel: 4, costs: [3, 8, 18, 35], prereq: null, cap: false,
+      name: '系统核心', icon: 'chip',         desc: '决定各分支可升到的等级；Lv.4 开放特化。', lv: n => `核心 Lv.${n}` },
+    { id: 'atk_dmg',   branch: 'atk', maxLevel: 3, costs: [4, 8, 14], prereq: 'root', cap: false,
+      name: '基础攻击', icon: 'high_explosive', desc: '主炮基础伤害平值提升，僚机与副武器同步受益一半。',  lv: n => `伤害 +${[0, 2, 5, 9][n]}` },
+    { id: 'atk_crit',  branch: 'atk', maxLevel: 1, costs: [18], prereq: 'atk_dmg', cap: true,
+      name: '暴击锐化', icon: 'crit_dmg',     desc: '特化：暴击伤害再 ×2。',   lv: () => '暴击 ×2' },
+    { id: 'def_red',   branch: 'def', maxLevel: 3, costs: [4, 8, 14], prereq: 'root', cap: false,
+      name: '伤害减免', icon: 'shield_gen',   desc: '受到的伤害降低。',        lv: n => `承伤 -${n * 5}%` },
+    { id: 'def_dodge', branch: 'def', maxLevel: 3, costs: [12, 18, 28], prereq: 'def_red', cap: true,
+      name: '概率免伤', icon: 'phase_dodge',  desc: '特化：受击时概率完全免疫。', lv: n => `免疫 ${n * 10}%` },
+    { id: 'hp_max',    branch: 'hp',  maxLevel: 3, costs: [4, 8, 14], prereq: 'root', cap: false,
+      name: '最大耐久', icon: 'hp_max',       desc: '耐久上限提升，购买时补满增量。', lv: n => `耐久 +${n * 20}` },
+    { id: 'hp_regen',  branch: 'hp',  maxLevel: 3, costs: [6, 10, 16], prereq: 'hp_max', cap: true,
+      name: '纳米修复', icon: 'heal',         desc: '特化：持续自动回复耐久。', lv: n => `每秒 +${n}` },
+    { id: 'spd_rate',  branch: 'spd', maxLevel: 3, costs: [4, 8, 14], prereq: 'root', cap: false,
+      name: '基础射速', icon: 'burst_core',   desc: '主炮射速提升。',          lv: n => `射速 +${n * 10}%` },
+    { id: 'spd_skill', branch: 'spd', maxLevel: 1, costs: [18], prereq: 'spd_rate', cap: true,
+      name: '技能超载', icon: 'skill_duration', desc: '特化：超载期间射速额外提升。', lv: () => '超载射速 +50%' }
+];
+const TECH_BRANCHES = [
+    { id: 'atk', name: '火力', color: '#ff2a55' },
+    { id: 'def', name: '防护', color: '#00e5ff' },
+    { id: 'hp',  name: '耐久', color: '#3dff8a' },
+    { id: 'spd', name: '射速', color: '#ffd23f' }
+];
+
 // ── 商品静态描述（价格/上限由工坊数据混入） ──
 // lv(n) 返回第 n 级的效果摘要，用于终端里「当前 → 下一级」的对比。
 const pct = v => `${Math.round(v * 100)}%`;
 const baseUpgradePool = [
     // —— 装备模块（占用核心插槽） ——
-    { id: 'high_explosive', type: 'equip', name: '高能弹头', rarity: 'R', slotCost: 1, unlockTime: 0,
-      desc: '主炮伤害提升。', lv: n => `伤害 +${pct(0.2 + (n - 1) * 0.1)}` },
-    { id: 'burst_core', type: 'equip', name: '连发核心', rarity: 'E', slotCost: 1, unlockTime: 0,
+    { id: 'high_explosive', type: 'equip', name: '高能弹头', rarity: 'R', slotCost: 1,
+      desc: '主炮伤害提升，僚机与副武器同步受益一半。', lv: n => `伤害 +${n * 20}%` },
+    { id: 'burst_core', type: 'equip', name: '连发核心', rarity: 'E', slotCost: 1,
       desc: '大幅提升射速。', lv: n => `射速 +${pct([0.2, 0.6, 1.0][n - 1] || 1)}` },
-    { id: 'spread', type: 'equip', name: '散弹模组', rarity: 'E', slotCost: 2, unlockTime: 0,
+    { id: 'spread', type: 'equip', name: '散弹模组', rarity: 'E', slotCost: 2,
       desc: '扇形散射，单发伤害略降。', lv: n => `${Math.min(5, n + 1)} 发 · 单发 ${pct(-0.2 + (n - 1) * 0.05)}` },
-    { id: 'hp_max', type: 'equip', name: '装甲重塑', rarity: 'E', slotCost: 1, unlockTime: 0,
-      desc: '提升耐久上限，获取时补满增量。', lv: n => `耐久 +${getHpMaxBoost(n)}` },
-    { id: 'pierce', type: 'equip', name: '穿透弹头', rarity: 'E', slotCost: 1, unlockTime: 45,
+    { id: 'pierce', type: 'equip', name: '穿透弹头', rarity: 'E', slotCost: 1,
       desc: '子弹贯穿敌机，穿透后伤害衰减。', lv: n => `穿透 ${n >= 3 ? 2 : 1} · 保留 ${n >= 2 ? '80%' : '50%'}` },
-    { id: 'homing', type: 'equip', name: '追踪模块', rarity: 'E', slotCost: 2, unlockTime: 45,
+    { id: 'homing', type: 'equip', name: '追踪模块', rarity: 'E', slotCost: 2,
       desc: '子弹自动修正弹道，伤害降低。', lv: n => `制导 ${n} 级 · 伤害 ${pct(-0.4 + (n - 1) * 0.15)}` },
-    { id: 'pulse', type: 'equip', name: '脉冲发射', rarity: 'R', slotCost: 2, unlockTime: 45,
+    { id: 'pulse', type: 'equip', name: '脉冲发射', rarity: 'R', slotCost: 2,
       desc: '点射模式，每发伤害 +25%。', lv: n => `${n >= 3 ? 4 : 3} 连发 · 间隔 ×${[2.4, 2.0, 1.6][n - 1] || 1.6}` },
-    { id: 'laser', type: 'equip', name: '高能激光', rarity: 'L', slotCost: 3, unlockTime: 120, unlockPT: 10,
+    { id: 'laser', type: 'equip', name: '高能激光', rarity: 'L', slotCost: 3,
       desc: '持续光束，贯穿整列敌机。', lv: n => `每跳 ${pct(0.25 + (n - 1) * 0.15)} · 12 跳/秒` },
-    { id: 'debt_protocol', type: 'equip', name: '恶魔剥削', rarity: 'E', slotCost: 0, canUnequip: false, unlockTime: 40,
-      desc: '立刻获得 3.0 PT。外置绑定，不可卸下。代价：火力永久 -20%。', lv: () => '+3.0 PT · 火力 ×0.8' },
+    { id: 'afterburn', type: 'equip', name: '余烬', rarity: 'E', slotCost: 1,
+      desc: '命中时概率留下灼烧区域。', lv: n => `触发 ${n * 25}% · 持续灼烧` },
+    { id: 'aoe', type: 'equip', name: '爆裂引信', rarity: 'L', slotCost: 2,
+      desc: '命中时引发范围爆炸。3 级可抹除弹幕。', lv: n => `半径 ${40 + n * 15} · 伤害 ${n * 20}%` },
+    { id: 'proto2', type: 'equip', name: '原型二式', rarity: 'R', slotCost: 2, hangarOnly: true,
+      desc: '短程爆破主炮（机库选装）。', lv: () => '射程 40% · 爆炸可击落敌弹' },
 
     // —— 属性 / 辅助（即时生效，无需插槽） ——
-    { id: 'crit_rate', type: 'stat', name: '精准校准', rarity: 'R', unlockTime: 0, desc: '提升暴击概率。', lv: n => `暴击率 +${n * 5}%` },
-    { id: 'crit_dmg', type: 'stat', name: '弱点分析', rarity: 'E', unlockTime: 30, desc: '提升暴击伤害。', lv: n => `暴伤 +${n * 20}%` },
-    { id: 'aoe', type: 'stat', name: '爆裂引信', rarity: 'L', unlockTime: 90, unlockPT: 6, desc: '命中时引发范围爆炸。3 级可抹除弹幕。', lv: n => `半径 ${40 + n * 15} · 伤害 ${n * 20}%` },
-    { id: 'wingman', type: 'stat', name: '战斗僚机', rarity: 'L', unlockTime: 100, unlockPT: 8, desc: '部署环绕射击的浮游炮。', lv: n => `僚机 ×${n}` },
-    { id: 'rapid_charge', type: 'stat', name: '快速充能', rarity: 'R', unlockTime: 0, desc: '击毁与能量晶体提供更多技能能量。', lv: n => `击毁 +${n + 1} · 晶体 +${n * 5}` },
-    { id: 'phase_dodge', type: 'stat', name: '相位闪避', rarity: 'E', unlockTime: 60, desc: '受击时概率完全免疫伤害。', lv: n => `闪避 ${n * 15}%` },
-    { id: 'afterburn', type: 'stat', name: '余烬', rarity: 'E', unlockTime: 60, desc: '命中时概率留下灼烧区域。', lv: n => `触发 ${n * 25}% · 持续灼烧` },
-    { id: 'magnet', type: 'utility', name: '引力场', rarity: 'C', unlockTime: 0, desc: '扩大算力与补给的拾取范围。', lv: n => `半径 ${110 + n * 40}` },
-    { id: 'heal', type: 'utility', name: '紧急修复', rarity: 'C', unlockTime: 0, desc: '立刻恢复 25% 耐久。', lv: () => '耐久 +25%' },
-    { id: 'heal_up', type: 'utility', name: '修复增幅', rarity: 'R', unlockTime: 0, desc: '修复包恢复量提升。', lv: n => `修复包 ${20 + n * 5}%` },
-    { id: 'healer_rate', type: 'utility', name: '补给雷达', rarity: 'E', unlockTime: 30, desc: '携带修复包的敌机更常出现。', lv: n => `补给机 +${n * 3}%` },
-    { id: 'shield_gen', type: 'utility', name: '屏障再生', rarity: 'R', unlockTime: 0, desc: '每次进入休整期回复耐久。', lv: n => `休整 +${n * 8}% 耐久` },
-    { id: 'slot', type: 'utility', name: '系统插槽', rarity: 'E', unlockTime: 30, desc: '核心插槽容量 +1。', lv: n => `插槽 ${3 + n}` },
-    { id: 'skill_duration', type: 'upgrade', name: '超频运转', rarity: 'R', unlockTime: 0, desc: '技能「超载」持续时间延长。', lv: n => `持续 +${n} 秒` },
-    { id: 'skill_cd', type: 'upgrade', name: '超频缩减', rarity: 'R', unlockTime: 0, desc: '超载充能更快，冷却更短。', lv: n => `充能 +${n * 15}% · 冷却 -${Math.min(45, n * 15)}%` },
+    { id: 'crit_rate', type: 'stat', name: '精准校准', rarity: 'C', desc: '提升暴击概率。', lv: n => `暴击率 +${n * 5}%` },
+    { id: 'crit_dmg', type: 'stat', name: '弱点分析', rarity: 'C', desc: '提升暴击伤害。', lv: n => `暴伤 +${n * 25}%` },
+    { id: 'rapid_charge', type: 'stat', name: '快速充能', rarity: 'C', desc: '所有途径获得的超载能量提升。', lv: n => `充能 +${n * 15}%` },
+    { id: 'phase_dodge', type: 'stat', name: '相位闪避', rarity: 'E', desc: '受击时概率完全免疫伤害。', lv: n => `闪避 ${[0, 2, 4, 6, 10][n]}%` },
+    { id: 'wingman', type: 'stat', name: '僚机强化', rarity: 'L', desc: '全部僚机伤害、效果与冷却效率提升。', lv: n => `僚机 Lv.${n} · 效果 +${n * 25}%` },
+    { id: 'arms_up', type: 'stat', name: '军械强化', rarity: 'E', desc: '全部副武器伤害提升、冷却缩短。', lv: n => `伤害 +${n * 25}% · 冷却 -${n * 10}%` },
+    { id: 'magnet', type: 'utility', name: '引力场', rarity: 'C', desc: '扩大算力与补给的拾取范围。', lv: n => `半径 ${110 + n * 40}` },
+    { id: 'heal', type: 'utility', name: '紧急修复', rarity: 'C', listOnly: true, desc: '立刻回复 25% 耐久。', lv: () => '耐久 +25%' },
+    { id: 'heal_up', type: 'utility', name: '修复增幅', rarity: 'C', desc: '修复包回复量提升。', lv: n => `修复包 ×${(1 + n * 0.5).toFixed(1)}` },
+    { id: 'shield_gen', type: 'utility', name: '屏障再生', rarity: 'R', desc: '每次进入休整期回复耐久。', lv: n => `休整 +${n * 8}% 耐久` },
+    { id: 'slot', type: 'utility', name: '系统插槽', rarity: 'R', desc: '核心插槽容量 +1。', lv: n => `插槽 +${n}` },
+    { id: 'temp_armor', type: 'utility', name: '临时装甲', rarity: 'R', desc: '立刻获得 50 点护甲，护甲优先承伤（上限 150）。', lv: () => '护甲 +50' },
+    { id: 'skill_duration', type: 'upgrade', name: '超频运转', rarity: 'R', desc: '技能「超载」持续时间延长。', lv: n => `持续 +${n} 秒` },
+    { id: 'skill_cd', type: 'upgrade', name: '超频缩减', rarity: 'C', desc: '超载冷却缩短。', lv: n => `冷却 -${Math.min(50, n * 10)}%` },
     // —— 霓虹幻灭专属 ——
-    { id: 'shock_amp', type: 'stat', name: '音波增幅', rarity: 'R', unlockTime: 0, desc: '撞击冲击波半径扩大。', lv: n => `冲击波 +${n * 25}%` }
+    { id: 'shock_amp', type: 'stat', name: '音波增幅', rarity: 'R', listOnly: true, desc: '撞击冲击波半径扩大。', lv: n => `冲击波 +${n * 25}%` }
 ];
-
-function getHpMaxBoost(level) {
-    if (level <= 0) return 0; if (level === 1) return 30; if (level === 2) return 60; return 100;
-}
 
 // 【动态拼装】从工坊读取数值
 let ENEMY_TYPES = [];
 let upgradePool = [];
+let SHIPS = {};
 function rebuildPools() {
     ENEMY_TYPES = Object.keys(WORKSHOP.data.enemies).map(key => ({ type: key, ...WORKSHOP.data.enemies[key] }));
     upgradePool = baseUpgradePool.map(item => ({ ...item, ...(WORKSHOP.data.items[item.id] || {}) }));
+    SHIPS = {};
+    for (const id of SHIP_ORDER) SHIPS[id] = { id, ...SHIPS_TEXT[id], ...(WORKSHOP.data.ships[id] || {}) };
 }
 rebuildPools();
 
@@ -233,6 +322,17 @@ const ART = {
         '.aab.ab',
         '..aa..a'
     ]),
+    // —— V6 机体 ——
+    rtg2: mirror(['...W.....', '...c....W', '..kCk...c', '..kCk..cC', '..kbk..cC', '..kbk.kcg', '.kWbbkkCG', 'kWccbbcCC', 'kccbbbcCb', 'kcbbbdcCb', '.kbd.kdCb', '..k...kdW', '.......kk']),
+    vx3: mirror(['......W', '......c', '.....cC', '..k..cC', '..kW.cg', '...kcCG', '...kcCC', '..kWcCb', '.kWcbbC', 'kWcbd.C', 'kcbd..W', 'kk....k']),
+    hb4: mirror(['.......kW', '......kcC', '......kcC', '.kkk.kccC', 'kWcckkcCg', 'kccbbkcCG', 'kccbbbcCC', 'kcbbbbcCb', 'kcbbdbcCb', 'kbbddkbCb', 'kbdd.kdbC', '.kk..kddW', '......kkk']),
+    // —— 僚机 / 弹药 ——
+    as1: mirror(['...W', '..yY', '.kYk', 'kyYy', '.kYk', '..y.']),
+    ds1: mirror(['..cc', '.cCC', 'cCbk', 'cCkW', 'cCbk', '.cCC', '..cc']),
+    mr5: mirror(['..kk', '.kgG', 'kgGW', 'kGWW', 'kgGW', '.kgG', '..kk']),
+    pnam: mirror(['...rR', '..kRW', '.knnn', 'knnNW', 'kn.nN', 'k..kn']),
+    missile: mirror(['.W', 'vV', 'vV', 'vV', 'oO']),
+    rocket: mirror(['.W', 'rR', 'rR', 'oO']),
     // —— 掉落物 ——
     pt_shard: ['.Y.', 'YyY', '.o.'],
     pt_core: mirror(['..y', '.yY', 'yYW', 'oYY', '.oo', '..o']),
@@ -249,6 +349,12 @@ const ITEM_PALS = {
     energy: { c: PAL.c4, C: PAL.c3, b: PAL.c2, W: PAL.W }
 };
 const PLAYER_PAL = { W: PAL.W, c: PAL.c4, C: PAL.c3, b: PAL.c2, d: PAL.c1, g: PAL.g4, G: PAL.g3, k: PAL.n2 };
+const SHIP_PALS = {
+    rt1: PLAYER_PAL,
+    rtg2: { W: PAL.W, c: PAL.g4, C: PAL.g3, b: PAL.g2, d: PAL.g1, g: PAL.c4, G: PAL.c3, k: PAL.n2 },
+    vx3: { W: PAL.W, c: PAL.v4, C: PAL.v3, b: PAL.v2, d: PAL.v1, g: PAL.c4, G: PAL.c3, k: PAL.n2 },
+    hb4: { W: PAL.W, c: PAL.y4, C: PAL.y3, b: PAL.y2, d: PAL.y1, g: PAL.c4, G: PAL.c3, k: PAL.n2 }
+};
 
 // 程序化生成 Boss「废铁主宰者」：八角装甲 + 核心眼 + 两翼炮舱
 function buildBossRows(phase) {
@@ -309,7 +415,10 @@ function buildBossRows(phase) {
 }
 const BOSS_PALS = {
     1: { a: PAL.k, b: PAL.n2, c: PAL.n3, d: PAL.n4, e: PAL.n5, m: PAL.v1, n: PAL.v2, o: '#3a1670', s: PAL.y2, x: PAL.c3, y: PAL.c4, z: PAL.c1, w: PAL.W, k: '#000000' },
-    2: { a: PAL.k, b: PAL.n2, c: PAL.n3, d: PAL.n4, e: PAL.n5, m: PAL.r1, n: PAL.r2, o: '#3a0612', s: PAL.y3, x: PAL.r3, y: PAL.y3, z: PAL.r2, w: PAL.W, k: '#000000' }
+    2: { a: PAL.k, b: PAL.n2, c: PAL.n3, d: PAL.n4, e: PAL.n5, m: PAL.r1, n: PAL.r2, o: '#3a0612', s: PAL.y3, x: PAL.r3, y: PAL.y3, z: PAL.r2, w: PAL.W, k: '#000000' },
+    // 第二扇区「深渊」改型：冷色装甲 + 紫/金核心
+    mk2: { a: '#000000', b: PAL.v1, c: PAL.v2, d: PAL.n4, e: PAL.v4, m: PAL.c1, n: PAL.c2, o: '#06263a', s: PAL.c3, x: PAL.y3, y: PAL.y4, z: PAL.y2, w: PAL.W, k: '#000000' },
+    mk2b: { a: '#000000', b: PAL.v1, c: PAL.v2, d: PAL.n4, e: PAL.v4, m: PAL.r1, n: PAL.r2, o: '#3a0612', s: PAL.y3, x: PAL.y3, y: PAL.W, z: PAL.o2, w: PAL.W, k: '#000000' }
 };
 
 // ══════════════════════════════════════════════════════
@@ -335,7 +444,6 @@ const ICONS = {
     homing:         { c: { '#': PAL.v3, '+': PAL.v4, '-': PAL.v2, 'o': PAL.r3 }, r: ['...#+#...', '.##...##.', '.#.....#.', '#...o...#', '+..ooo..+', '#...o...#', '.#.....#.', '.##...##.', '...#+#...'] },
     pulse:          { c: { '#': PAL.c3, '+': PAL.c4, '-': PAL.c1 }, r: ['....+....', '...+#-...', '....-....', '....+....', '...+#-...', '....-....', '....+....', '...+#-...', '....-....'] },
     laser:          { c: { '#': PAL.r3, '+': PAL.W, '-': PAL.r2 }, r: ['...-+-...', '...-+-...', '...-+-...', '...-+-...', '...-+-...', '...-+-...', '..##+##..', '.#######.', '..#####..'] },
-    debt_protocol:  { c: { '#': PAL.r3, '+': PAL.r4, '-': PAL.r2, 'o': PAL.y3 }, r: ['#.......#', '#+.....+#', '.#######.', '#+o###o+#', '#########', '#-#-#-#-#', '.#######.', '..#.#.#..', '.........'] },
     crit_rate:      { c: { '#': PAL.y3, '+': PAL.y4, '-': PAL.y2, 'o': PAL.r3 }, r: ['....#....', '..+.#.-..', '.+..#..-.', '....o....', '###ooo###', '....o....', '.+..#..-.', '..+.#.-..', '....#....'] },
     crit_dmg:       { c: { '#': PAL.r3, '+': PAL.r4, '-': PAL.r2, 'o': PAL.W }, r: ['....+....', '...+#-...', '..+#o#-..', '.+#o.o#-.', '+#o...o#-', '.-#o.o#-.', '..-#o#-..', '...-#-...', '....-....'] },
     aoe:            { c: { '#': PAL.o3, '+': PAL.y4, '-': PAL.o2, 'o': PAL.y3 }, r: ['#...#...#', '.#..#..#.', '..#ooo#..', '..o+++o..', '##o+++o##', '..o+++o..', '..#ooo#..', '.#..#..#.', '#...#...#'] },
@@ -346,11 +454,29 @@ const ICONS = {
     magnet:         { c: { '#': PAL.r3, '+': PAL.W, '-': PAL.r2, 'o': PAL.n4 }, r: ['.##...##.', '+##...##+', '+##...##+', '-#-...-#-', '-#-...-#-', '-##...##-', '.-##.##-.', '..-###-..', '.........'].map((r, i) => i < 3 ? r.replace(/\+/g, '+') : r) },
     heal:           { c: { '#': PAL.g3, '+': PAL.g4, '-': PAL.g2 }, r: ['...+#+...', '...+#-...', '...+#-...', '+++##-+++', '#########', '-------#-', '...+#-...', '...+#-...', '...-#-...'] },
     heal_up:        { c: { '#': PAL.g3, '+': PAL.g4, '-': PAL.g2, 'o': PAL.y3 }, r: ['..+#-..o.', '..+#-.ooo', '++##-+.o.', '#######o.', '--##---..', '..+#-....', '..+#-....', '..-#-....', '.........'] },
-    healer_rate:    { c: { '#': PAL.g3, '+': PAL.g4, '-': PAL.g2, 'o': PAL.W }, r: ['..#####..', '.#-----#.', '#--+----#', '#-+.+-o-#', '#-+.o.+-#', '#--+--+-#', '#-------#', '.#-----#.', '..#####..'] },
     shield_gen:     { c: { '#': PAL.c3, '+': PAL.c4, '-': PAL.c1, 'o': PAL.g3 }, r: ['#########', '#+++++++#', '#+--o--+#', '#+-ooo-+#', '#+--o--+#', '.#+---+#.', '..#+-+#..', '...#+#...', '....#....'] },
     slot:           { c: { '#': PAL.v3, '+': PAL.v4, '-': PAL.v2, '=': PAL.n4 }, r: ['.=.=.=.=.', '=#######=', '.#++-++#.', '=#+-+-+#=', '.#-+++-#.', '=#+-+-+#=', '.#++-++#.', '=#######=', '.=.=.=.=.'] },
     skill_duration: { c: { '#': PAL.c3, '+': PAL.c4, '-': PAL.c1, 'o': PAL.y3 }, r: ['.#######.', '..#+++#..', '...#o#...', '....o....', '...#.#...', '..#.o.#..', '.#.ooo.#.', '.#######.', '.........'] },
     skill_cd:       { c: { '#': PAL.y3, '+': PAL.y4, '-': PAL.y2 }, r: ['..#####..', '.#-----#.', '#---+---#', '#---+---#', '#---+++-#', '#-------#', '.#-----#.', '..#####..', '.........'] },
+    // —— V6 武装 ——
+    as1: { c: { '#': PAL.y3, '+': PAL.W, '-': PAL.y2, 'k': PAL.n1 }, r: ['....#....', '...#+#...', '...#+#...', '..-k#k-..', '.-.#+#.-.', '-..k#k..-', '...#+#...', '....#....', '...-.-...'] },
+    ds1: { c: { '#': PAL.c3, '+': PAL.c4, '-': PAL.c1, 'o': PAL.W }, r: ['....+....', '....#....', '.........', '...+#+...', '..+###-..', '.+##o##-.', '..-###-..', '...-#-...', '.........'] },
+    gt2: { c: { '#': PAL.c3, '+': PAL.c4, '-': PAL.c1, 'o': PAL.c2, 'W': PAL.W }, r: ['...+.+...', '...#.#...', '..+###-..', '.+#o+o#-.', '.#o+W+o#.', '.#oo+oo#.', '.-#ooo#-.', '..-###-..', '.........'] },
+    mr5: { c: { '#': PAL.g3, '-': PAL.g1, '+': PAL.g4, 'W': PAL.W }, r: ['..#####..', '.#-----#.', '#---+---#', '#--+W+--#', '#-+WWW+-#', '#--+W+--#', '#---+---#', '.#-----#.', '..#####..'] },
+    pnam: { c: { '#': PAL.y3, 'o': PAL.W, '-': PAL.y2 }, r: ['.##...##.', '####.####', '.###.###.', '..#.o.#..', '...ooo...', '....o....', '...###...', '..#####..', '...-#-...'] },
+    sh3: { c: { '#': PAL.v3, '+': PAL.v2, 'o': PAL.v4 }, r: ['....#....', '...#.#...', '...#o#...', '..#.+.#..', '.#.+++.#.', '#.+++++.#', '#.+.+.+.#', '.#.....#.', '.........'] },
+    rfa: { c: { '#': PAL.o3, '+': PAL.y4, '-': PAL.o2 }, r: ['.+..+..+.', '.#..#..#.', '.#..#..#.', '.-..-..-.', '.........', '.+..+..+.', '.#..#..#.', '.#..#..#.', '.-..-..-.'] },
+    ts7: { c: { '#': PAL.c3, '+': PAL.W }, r: ['.....#+..', '....#+...', '...#+....', '..#+++++.', '.....+#..', '....+#...', '...+#....', '..+#.....', '.+.......'] },
+    avenger: { c: { '#': PAL.v3, '+': PAL.v4, '-': PAL.v2, 'o': PAL.v4, 'W': PAL.W, 'r': PAL.o3 }, r: ['....+....', '...+#-...', '...#W#...', '...#o#...', '...#o#...', '..-#o#-..', '.-.#o#.-.', '....r....', '...r.r...'] },
+    asr: { c: { '#': PAL.r3, '+': PAL.r4, '-': PAL.r2, 'o': PAL.o3 }, r: ['..+...+..', '.+#-.+#-.', '.##-.##-.', '.##-.##-.', '.##-.##-.', '.-o-.-o-.', '..o...o..', '.o.o.o.o.', '.........'] },
+    rg2: { c: { '#': PAL.c3, '+': PAL.c4, '-': PAL.c1, 'W': PAL.W }, r: ['...+W+...', '...+W+...', '..#+W+#..', '...+W+...', '..#+W+#..', '...+W+...', '.##-#-##.', '.#######.', '..-----..'] },
+    gw9: { c: { '#': PAL.v3, 'W': PAL.W, '+': PAL.v4 }, r: ['...####..', '..#....#.', '.#..++..#', '#..#..#.#', '#.#.W.#.#', '#.#..#..#', '#..++..#.', '.#....#..', '..####...'] },
+    proto2: { c: { '#': PAL.o3, '+': PAL.y4, 'o': PAL.y3, 'W': PAL.W, '-': PAL.o2 }, r: ['.#..+..#.', '..#.#.#..', '#..o+o..#', '..o+W+o..', '...o+o...', '...#o#...', '...#o#...', '...###...', '...-#-...'] },
+    vulcan: { c: { '#': PAL.c4, '+': PAL.W, '-': PAL.c2, 'W': PAL.W }, r: ['....+....', '...+W-...', '...#W#...', '...#W#...', '...###...', '...#-#...', '...---...', '.........', '.........'] },
+    temp_armor: { c: { '#': PAL.y2, '+': PAL.y3, '-': PAL.n3, 'o': PAL.W }, r: ['.#######.', '#+++++++#', '#+-----+#', '#+-###-+#', '#+-#o#-+#', '#+-###-+#', '#+-----+#', '#+++++++#', '.#######.'] },
+    arms_up: { c: { '#': PAL.o3, '+': PAL.y4, '-': PAL.o2, 'o': PAL.n4 }, r: ['....+....', '...+#-...', '..+###-..', '.+#####-.', '...###...', '...###...', '.o.###.o.', 'o..###..o', '.........'] },
+    armor: { c: { '#': PAL.n5, '+': PAL.W, '-': PAL.n3 }, r: ['.#######.', '#+++++++#', '#+-----+#', '#+-----+#', '#+-----+#', '.#+---+#.', '..#+-+#..', '...#+#...', '....#....'] },
+    hangar: { c: { '#': PAL.c3, '+': PAL.c4, '-': PAL.c1, 'o': PAL.y3 }, r: ['....+....', '...+#-...', '..+###-..', '.+#####-.', '#########', '#-#-o-#-#', '#########', '.-.....-.', '.........'] },
     shock_amp:      { c: { '#': PAL.v3, '+': PAL.c3, '-': PAL.v2, 'o': PAL.W }, r: ['..#####..', '.#.....#.', '#..+++..#', '#.+...+.#', '#.+.o.+.#', '#.+...+.#', '#..+++..#', '.#.....#.', '..#####..'] }
 };
 ICONS.default = ICONS.chip;
@@ -371,6 +497,24 @@ function initSprites() {
     if (sprites._ready) return;
     sprites.player = pxArt(ART.player, PLAYER_PAL, 2);
     sprites.player_flash = silhouette(sprites.player);
+    // 机体：ship_<id> 与对应闪白、全息诱饵（紫色剪影）
+    for (const id of SHIP_ORDER) {
+        const s = id === 'rt1' ? sprites.player : pxArt(ART[id], SHIP_PALS[id], 2);
+        sprites['ship_' + id] = s;
+        sprites['ship_' + id + '_flash'] = silhouette(s);
+        sprites['ship_' + id + '_holo'] = silhouette(s, '#e4c2ff');
+    }
+    sprites.drone_as1 = pxArt(ART.as1, { W: PAL.W, y: PAL.y2, Y: PAL.y3, k: PAL.n1 }, 2);
+    sprites.drone_ds1 = pxArt(ART.ds1, { W: PAL.W, c: PAL.c2, C: PAL.c3, b: PAL.c1, k: PAL.k }, 2);
+    sprites.drone_mr5 = pxArt(ART.mr5, { k: PAL.g1, g: PAL.g2, G: PAL.g3, W: PAL.W }, 2);
+    sprites.drone_pnam = pxArt(ART.pnam, { r: PAL.r2, R: PAL.r3, W: PAL.W, k: PAL.n2, n: PAL.n4, N: PAL.n5 }, 2);
+    sprites.drone_pnam_hot = pxArt(ART.pnam, { r: PAL.y2, R: PAL.y3, W: PAL.W, k: PAL.r1, n: PAL.r2, N: PAL.r3 }, 2);
+    sprites.locator_crystal = pxArt(ART.locator, { k: '#1a0b33', a: PAL.v1, b: PAL.v2, c: PAL.v4, d: '#f3e8ff', e: PAL.W, x: PAL.c3, y: PAL.W, z: PAL.c4 }, 3);
+    sprites.turret_mutant = pxArt(ART.turret, { k: PAL.k, a: PAL.o1, b: PAL.o2, c: PAL.o3, d: PAL.y3, e: PAL.y4, x: PAL.r3, y: PAL.W, z: PAL.r2 }, 3);
+    sprites.turret_mutant_abyss = pxArt(ART.turret, ENEMY_PALS.swarmWarn, 3);
+    sprites.pale_crystal = pxArt(ART.energy, { c: PAL.W, C: PAL.v4, b: PAL.v3, W: PAL.W }, 2);
+    sprites.missile = pxArt(ART.missile, { W: PAL.W, v: PAL.v2, V: PAL.v3, o: PAL.o2, O: PAL.o3 }, 2);
+    sprites.rocket = pxArt(ART.rocket, { W: PAL.W, r: PAL.r2, R: PAL.r3, o: PAL.o2, O: PAL.o3 }, 2);
 
     const variants = ['normal', 'swarm', 'healer', 'battery'];
     for (const name of ['locator', 'wanderer', 'turret', 'arc', 'tank']) {
@@ -388,12 +532,15 @@ function initSprites() {
 
     sprites.boss_scrap = pxArt(buildBossRows(1), BOSS_PALS[1], 2);
     sprites.boss_scrap_phase2 = pxArt(buildBossRows(2), BOSS_PALS[2], 2);
+    sprites.boss_mk2 = pxArt(buildBossRows(1), BOSS_PALS.mk2, 2);
+    sprites.boss_mk2_phase2 = pxArt(buildBossRows(2), BOSS_PALS.mk2b, 2);
 
     sprites.pt_shard = pxArt(ART.pt_shard, ITEM_PALS.pt, 2);
     sprites.pt_core = pxArt(ART.pt_core, ITEM_PALS.pt, 2);
     sprites.hp = pxArt(ART.hp, ITEM_PALS.hp, 2);
     sprites.energy_crystal = pxArt(ART.energy, ITEM_PALS.energy, 2);
     sprites.wingman = pxArt(ART.wingman, { W: PAL.W, c: PAL.y4, C: PAL.y3, y: PAL.c3, Y: PAL.c4, b: PAL.y2, k: PAL.n3 }, 2);
+    sprites.drone_gt2 = pxArt(ART.wingman, { W: PAL.W, c: PAL.c4, C: PAL.c3, y: PAL.W, Y: PAL.c4, b: PAL.c2, k: PAL.n3 }, 2);
     sprites.rock1 = pxArt(ART.rock, ROCK_PAL, 2);
     sprites.rock2 = pxArt(ART.rock2, ROCK_PAL, 3);
 

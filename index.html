@@ -30,6 +30,7 @@
       <div class="hud-tl" id="hud-hp">
         <div class="hp-head"><span class="hp-label" id="hud-hp-label">HP</span><b id="hud-hp-num">100</b></div>
         <div class="hp-bar"><i class="hp-ghost" id="hud-hp-ghost"></i><i class="hp-fill" id="hud-hp-fill"></i></div>
+        <div class="ar-row off" id="hud-ar"><span>AR</span><div class="ar-bar"><i id="hud-ar-fill"></i></div><b id="hud-ar-num">0</b></div>
         <div class="pt-chip" id="hud-pt"><img data-icon="coin" alt=""><b id="hud-pt-val">0.0</b><small>PT</small></div>
       </div>
       <div class="hud-tr">
@@ -45,12 +46,13 @@
 
       <div class="boss-bar off" id="boss-bar">
         <div class="boss-head"><span class="boss-name" id="boss-name">废铁主宰者</span><span class="boss-phase" id="boss-phase">PHASE 1</span></div>
-        <div class="boss-track"><i class="boss-ghost" id="boss-ghost"></i><i class="boss-fill" id="boss-fill"></i><i class="boss-mark"></i></div>
+        <div class="boss-track"><i class="boss-ghost" id="boss-ghost"></i><i class="boss-fill" id="boss-fill"></i><i class="boss-mark m75"></i><i class="boss-mark m50"></i><i class="boss-mark m25"></i></div>
       </div>
 
       <button class="hud-btn big term-btn" id="btn-terminal" data-action="terminal" aria-label="战术终端">
         <img data-icon="terminal" alt=""><span class="lbl">终端</span><kbd class="khint">E</kbd><i class="alert"></i>
       </button>
+      <div class="arms" id="hud-arms"></div>
       <button class="hud-btn big skill-btn" id="btn-skill" data-action="skill" aria-label="超载技能">
         <i class="skill-fill" id="skill-fill"></i>
         <img data-icon="bolt" alt=""><span class="lbl" id="skill-lbl">超载</span><kbd class="khint">SPACE</kbd>
@@ -92,23 +94,28 @@
           <button class="diff" data-diff="0"><b>新兵</b><small>ROOKIE</small></button>
           <button class="diff" data-diff="1"><b>老手</b><small>VETERAN</small></button>
           <button class="diff" data-diff="2"><b>精英</b><small>ELITE</small></button>
-          <button class="diff" data-diff="3"><b>深渊</b><small>ABYSS</small><img class="lock" data-icon="lock" alt=""></button>
+          <button class="diff" data-diff="3"><b>深渊</b><small>ABYSS</small></button>
         </div>
         <p class="diff-desc" id="diff-desc"></p>
 
         <div class="modes" id="modes">
           <button class="mode-card" data-level="sector1">
             <span class="mc-no">01</span>
-            <span class="mc-body"><b>区域 1 · 废星边缘</b><small>CAMPAIGN · 9 波攻势 + BOSS</small></span>
-            <span class="mc-best"><small>BEST</small><b data-best="sector1">--</b></span>
+            <span class="mc-body"><b>区域 1 · 废星边缘</b><small>CAMPAIGN · 12 波攻势 + 主宰者</small></span>
+            <span class="mc-best"><em class="mc-ckpt off" data-ckpt="sector1">存档</em><small>BEST</small><b data-best="sector1">--</b></span>
+          </button>
+          <button class="mode-card deep" data-level="sector2">
+            <span class="mc-no">02</span>
+            <span class="mc-body"><b>区域 2 · 深邃裂隙</b><small>CAMPAIGN · 紫晶 / 变异炮台 / MK.II</small></span>
+            <span class="mc-best"><em class="mc-ckpt off" data-ckpt="sector2">存档</em><small>BEST</small><b data-best="sector2">--</b></span>
           </button>
           <button class="mode-card neon" data-level="neon_crash">
-            <span class="mc-no">02</span>
+            <span class="mc-no">03</span>
             <span class="mc-body"><b>霓虹幻灭 · 碰撞交响曲</b><small>RHYTHM · 踩准节拍撞击敌机</small></span>
             <span class="mc-best"><small>BEST</small><b data-best="neon_crash">--</b></span>
           </button>
           <button class="mode-card endless" data-level="endless">
-            <span class="mc-no">03</span>
+            <span class="mc-no">04</span>
             <span class="mc-body"><b>无尽深空 · 导演模式</b><small>ENDLESS · 存活越久越强</small></span>
             <span class="mc-best"><small>BEST</small><b data-best="endless">--</b></span>
           </button>
@@ -120,6 +127,32 @@
           <button class="chip-btn" data-action="debug"><img data-icon="bolt" alt="">调试沙盒</button>
         </nav>
         <div class="title-hint" id="title-hint">选择任务出击</div>
+      </div>
+    </section>
+
+    <!-- ── 机库：选机与武装挂载 ── -->
+    <section id="scr-hangar" class="screen dim hangar">
+      <div class="term-frame">
+        <header class="term-head">
+          <div class="term-title"><i class="led"></i><b>机库</b><small>HANGAR</small></div>
+          <span class="hg-mission" id="hg-mission"></span>
+          <button class="icon-btn" data-action="hangar-back" aria-label="返回"><img data-icon="close" alt=""></button>
+        </header>
+        <nav class="hg-ships" id="hg-ships"></nav>
+        <div class="term-body hg-body" id="hg-body">
+          <div class="hg-ship" id="hg-ship">
+            <canvas class="hg-preview" id="hg-preview" width="272" height="224"></canvas>
+            <div class="hg-info" id="hg-info"></div>
+          </div>
+          <p class="hg-desc" id="hg-desc"></p>
+          <div class="sec-head green"><b>武装挂载</b><small>LOADOUT</small></div>
+          <div class="hg-slots" id="hg-slots"></div>
+          <div class="hg-tray" id="hg-tray"></div>
+        </div>
+        <footer class="hg-foot">
+          <button class="btn hg-ckpt off" id="hg-ckpt" data-action="resume-ckpt"></button>
+          <button class="btn primary" id="hg-launch" data-action="launch">出击<kbd>ENTER</kbd></button>
+        </footer>
       </div>
     </section>
 
@@ -150,7 +183,7 @@
         </div>
         <nav class="term-tabs">
           <button class="term-tab red" data-tab="shop"><kbd>1</kbd>黑市</button>
-          <button class="term-tab blue" data-tab="tech"><kbd>2</kbd>超频</button>
+          <button class="term-tab blue" data-tab="tech"><kbd>2</kbd>科技</button>
           <button class="term-tab cyan" data-tab="loadout"><kbd>3</kbd>装配</button>
         </nav>
         <div class="term-body" id="term-body"></div>
@@ -181,14 +214,16 @@
             <div><kbd>WASD</kbd><kbd class="cn">方向键</kbd><span>移动</span></div>
             <div><kbd>SHIFT</kbd><span>精确移动 · 显示判定点</span></div>
             <div><kbd>SPACE</kbd><span>超载技能</span></div>
+            <div><kbd>1</kbd><kbd>-</kbd><kbd>5</kbd><span>手动武装（消耗 PT）</span></div>
             <div><kbd>E</kbd><kbd>TAB</kbd><span>战术终端</span></div>
             <div><kbd>ESC</kbd><kbd>P</kbd><span>暂停</span></div>
             <div><kbd class="cn">鼠标</kbd><span>按住左键 · 战机跟随</span></div>
-            <div><kbd class="cn">手柄</kbd><span>摇杆移动 · A 超载 · Y 终端</span></div>
+            <div><kbd class="cn">手柄</kbd><span>A 超载 · X/B/RB/RT 武装 · Y 终端</span></div>
           </div>
           <div class="keys-legend keys-touch">
             <div><kbd class="cn">拖动</kbd><span>屏幕任意处滑动 · 战机跟随</span></div>
             <div><kbd class="cn">右下</kbd><span>超载技能（能量满时）</span></div>
+            <div><kbd class="cn">右侧</kbd><span>手动武装按钮 · 消耗 PT</span></div>
             <div><kbd class="cn">左下</kbd><span>战术终端 · 战斗暂停</span></div>
             <div><kbd class="cn">右上</kbd><span>暂停菜单</span></div>
           </div>
@@ -227,6 +262,7 @@
           <button class="btn primary" data-action="retry">再次出击</button>
           <button class="btn" data-action="title">返回基地</button>
         </div>
+        <button class="btn res-ckpt off" id="res-ckpt" data-action="resume-ckpt">从存档点继续 · 最近的休整期</button>
       </div>
     </section>
 
@@ -255,6 +291,7 @@
       <li><kbd>WASD</kbd><span>移动</span></li>
       <li><kbd>SHIFT</kbd><span>精确移动</span></li>
       <li><kbd>SPACE</kbd><span>超载技能</span></li>
+      <li><kbd>1 - 5</kbd><span>手动武装</span></li>
       <li><kbd>E</kbd><span>战术终端</span></li>
       <li><kbd>ESC</kbd><span>暂停</span></li>
       <li><kbd>MOUSE</kbd><span>按住拖动</span></li>
@@ -269,6 +306,7 @@
 <script src="config.js"></script>
 <script src="audio.js"></script>
 <script src="entities.js"></script>
+<script src="arsenal.js"></script>
 <script src="ui.js"></script>
 <script src="main.js"></script>
 </body>

@@ -245,6 +245,29 @@ const AudioSystem = {
                 [523, 659, 784, 1046, 784, 1046].forEach((f, i) => this._tone({ type: 'square', f0: f, dur: i === 5 ? 0.5 : 0.12, vol: 0.07, at: i * 0.12 })); break;
             case 'defeat': if (!this._ok(name, 1)) return;
                 [392, 330, 262, 196].forEach((f, i) => this._tone({ type: 'triangle', f0: f, f1: f * 0.97, dur: i === 3 ? 0.6 : 0.2, vol: 0.08, at: i * 0.2 })); break;
+            // —— 武装 ——
+            case 'rfa': if (!this._ok(name, 0.06)) return; this._noise({ dur: 0.035, vol: 0.05, f0: 3800, f1: 1400, type: 'bandpass', q: 2 }); this._tone({ type: 'square', f0: 760, f1: 380, dur: 0.03, vol: 0.016 }); break;
+            case 'zap': if (!this._ok(name, 0.08)) return;
+                this._tone({ type: 'sawtooth', f0: 2400, f1: 300, dur: 0.12, vol: 0.05 }); this._noise({ dur: 0.1, vol: 0.07, f0: 6000, f1: 2000, type: 'highpass', q: 0.7 }); break;
+            case 'missile': if (!this._ok(name, 0.05)) return;
+                this._noise({ dur: 0.35, vol: 0.09, f0: 900, f1: 3200, type: 'bandpass', q: 1.5 }); this._tone({ type: 'triangle', f0: 300, f1: 900, dur: 0.2, vol: 0.04 }); break;
+            case 'rocket': if (!this._ok(name, 0.1)) return;
+                for (let i = 0; i < 4; i++) this._noise({ dur: 0.16, vol: 0.09, f0: 1600, f1: 300, at: i * 0.035 });
+                this._tone({ type: 'square', f0: 140, f1: 60, dur: 0.14, vol: 0.07 }); break;
+            case 'railCharge': if (!this._ok(name, 0.1)) return; this._tone({ type: 'sine', f0: 300, f1: 2400, dur: 0.4, vol: 0.07, attack: 0.05 }); break;
+            case 'rail': if (!this._ok(name, 0.08)) return;
+                this._tone({ type: 'sawtooth', f0: 1800, f1: 90, dur: 0.35, vol: 0.12 }); this._noise({ dur: 0.4, vol: 0.18, f0: 7000, f1: 400, type: 'bandpass', q: 0.9 }); break;
+            case 'well': if (!this._ok(name, 0.2)) return;
+                this._tone({ type: 'sine', f0: 90, f1: 40, dur: 1.2, vol: 0.2, attack: 0.08 }); this._tone({ type: 'triangle', f0: 1200, f1: 180, dur: 0.5, vol: 0.05 }); break;
+            case 'decoy': if (!this._ok(name, 0.2)) return;
+                [1568, 1175, 1568, 2093].forEach((f, i) => this._tone({ type: 'sine', f0: f, dur: 0.07, vol: 0.05, at: i * 0.05 })); break;
+            case 'intercept': if (!this._ok(name, 0.07)) return; this._tone({ type: 'square', f0: 2600, f1: 1800, dur: 0.035, vol: 0.025 }); break;
+            case 'nukeArm': if (!this._ok(name, 0.3)) return;
+                for (let i = 0; i < 4; i++) this._tone({ type: 'square', f0: 880, dur: 0.06, vol: 0.05, at: i * 0.12 }); break;
+            case 'nuke': if (!this._ok(name, 0.4)) return;
+                this._noise({ dur: 1.6, vol: 0.4, f0: 1400, f1: 40 }); this._tone({ type: 'sine', f0: 90, f1: 22, dur: 1.4, vol: 0.4 }); this._tone({ type: 'sawtooth', f0: 400, f1: 50, dur: 0.6, vol: 0.08 }); break;
+            case 'graze': if (!this._ok(name, 0.09)) return; this._tone({ type: 'sine', f0: 3200, f1: 2400, dur: 0.04, vol: 0.03 }); break;
+            case 'armor': if (!this._ok(name, 0.1)) return; this._tone({ type: 'square', f0: 620, f1: 300, dur: 0.08, vol: 0.06 }); this._noise({ dur: 0.08, vol: 0.08, f0: 5000, f1: 1500, type: 'bandpass', q: 3 }); break;
             case 'heartbeat': if (!this._ok(name, 0.6)) return;
                 this._tone({ type: 'sine', f0: 70, f1: 45, dur: 0.12, vol: 0.18 }); this._tone({ type: 'sine', f0: 70, f1: 45, dur: 0.12, vol: 0.12, at: 0.16 }); break;
         }
