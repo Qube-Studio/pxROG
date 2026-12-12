@@ -418,7 +418,7 @@ const UI = {
         // 挂点
         const slotBtn = (key, kind, id, size, label) => {
             const T = armsType(kind, id), def = WORKSHOP.data.arsenal[id] || {};
-            const mode = kind === 'primary' ? (primarySlots(id) ? `占 ${primarySlots(id)} 插槽${T.tag ? ` · ${TAGS[T.tag].name}` : ''}` : '无需插槽') : `${ARSENAL_LABEL[T.mode]}${T.mode === 'manual' ? ' · 按键发射' : ''}`;
+            const mode = kind === 'primary' ? (primarySlots(id) ? `占 ${primarySlots(id)} 插槽` : '无需插槽') : `${ARSENAL_LABEL[T.mode]}${T.mode === 'manual' ? ' · 按键发射' : ''}`;
             const right = kind === 'primary' ? '' : `×${size} 挂点${T.mode === 'manual' ? `<br><span class="m">${def.cost} PT / 次</span>` : ''}`;
             return `<button class="hg-slot${h.slot === key ? ' sel' : ''}" data-slot="${key}" style="--ac:${T.color}" aria-label="${label}：${esc(T.name)}">
                 ${icon(id === 'none' ? 'vulcan' : id)}<span><b>${esc(T.code)} · ${esc(T.name)}</b><small>${mode}</small></span><em>${right}</em></button>`;
@@ -445,7 +445,6 @@ const UI = {
             const T = table[cur];
             const specs = armsSpecs(cur).map(([k, v]) => `<span>${k} <i>${esc(v)}</i></span>`).join('');
             let extra = '';
-            if (K === 'primary' && T.tag) { const G = TAGS[T.tag]; extra += `<p class="hg-note"><span class="tchip" style="--tc:${G.color}">${icon('tag_' + T.tag)}${esc(G.name)}</span> 自带「${esc(G.name)}」流派 1 件</p>`; }
             if (K === 'primary' && T.no && T.no.length) extra += `<p class="hg-note dim">不兼容模块：${T.no.map(n => esc((upgradePool.find(i => i.id === n) || { name: n }).name)).join('、')}</p>`;
             tray += `<div class="hg-detail" style="--ac:${T.color}"><p>${esc(T.desc)}</p>${extra}<div class="specs">${specs}</div></div>`;
         }
@@ -626,7 +625,6 @@ const UI = {
             <div class="card-main">
                 <div class="card-top"><b class="card-name">${esc(opt.name)}</b><span class="tag rar">${r.name}</span><span class="tag">${esc(typeTag)}</span>${state ? `<span class="tag">${state}</span>` : ''}</div>
                 <div class="card-desc">${esc(opt.desc || '')}</div>
-                ${this.tagChips(opt, lvNow)}
                 <div class="card-lv">${pips}<span class="delta">${delta}</span></div>
             </div>
             <div class="card-side">
@@ -691,7 +689,6 @@ const UI = {
             });
             h += '</div>';
         }
-        h += this.synergyHTML();
         if (Arsenal.groups.length) {
             h += `<div class="sec-head"><b>武装挂载</b><small>WING LV${player.upgrades.wingman || 0} · ARMS LV${player.upgrades.arms_up || 0}</small></div><div class="arsenal-list">`;
             for (const g of Arsenal.groups) {
@@ -721,41 +718,17 @@ const UI = {
         return h;
     },
 
-    // ═════════ 流派 / 补给协议 ═════════
-    // 商品与芯片的流派标签：显示当前件数，若购买后会激活新一档套装则高亮
-    tagChips(opt, lvNow) {
-        if (!opt.tags || !opt.tags.length || !player) return '';
-        const owned = opt.type === 'equip' ? lvNow > 0 : lvNow > 0;
-        return `<div class="tchips">${opt.tags.map(t => {
-            const T = TAGS[t], c = Mods.count[t] || 0, n = owned ? c : c + 1;
-            const up = !owned && SET_STEPS.includes(n);
-            return `<span class="tchip${up ? ' up' : ''}" style="--tc:${T.color}">${icon('tag_' + t)}${T.name}<em>${owned ? c : `${c}→${n}`}</em></span>`;
-        }).join('')}</div>`;
-    },
-    tierOf(c) { let k = 0; while (k < 3 && c >= SET_STEPS[k]) k++; return k; },
-    synergyHTML() {
-        const list = Mods.ranked();
-        let h = `<div class="sec-head"><b>流派协同</b><small>SYNERGY · 2 / 4 / 6 件</small></div>`;
-        if (!list.length) return h + `<div class="empty">购入带流派标签的模块或芯片<br>同流派凑齐 2 件激活第一档套装</div>`;
-        h += '<div class="syn-list">';
-        for (const t of list) {
-            const T = TAGS[t], c = Mods.count[t], k = Mods.t(t);
-            let pips = ''; for (let i = 1; i <= 6; i++) pips += `<i class="${i <= c ? 'on' : ''}${SET_STEPS.includes(i) ? ' step' : ''}"></i>`;
-            const sets = T.sets.map((d, i) => `<li class="${i < k ? 'on' : ''}"><b>${SET_STEPS[i]}</b>${esc(d)}</li>`).join('');
-            h += `<div class="syn" style="--tc:${T.color}"><div class="syn-head">${icon('tag_' + t)}<b>${T.name}</b><small>${T.en}</small><span class="syn-pips">${pips}</span><em>${c} 件</em></div><ul>${sets}</ul></div>`;
-        }
-        return h + '</div>';
-    },
+    // ═════════ 补给协议 ═════════
     draftSel: 0,
     showDraft() {
         const opts = Draft.opts;
         this.draftSel = Math.max(0, Math.min(this.draftSel, opts.length - 1));
         this.el.draftCards.innerHTML = opts.map((it, i) => this.draftCardHTML(it, i)).join('');
-        const top = Mods.ranked().slice(0, 4);
-        this.el.draftSets.innerHTML = top.length ? top.map(t => {
-            const T = TAGS[t], c = Mods.count[t], k = Mods.t(t), next = SET_STEPS[k];
-            return `<span class="set-pill${k ? ' on' : ''}" style="--tc:${T.color}">${icon('tag_' + t)}${T.name}<em>${next ? `${c}/${next}` : 'MAX'}</em>${k ? `<b>${['', 'I', 'II', 'III'][k]}</b>` : ''}</span>`;
-        }).join('') : '<span class="set-none">尚未形成流派 · 第一枚芯片决定方向</span>';
+        // 已持有的芯片（只列图标与等级，帮助判断搭配）
+        const held = upgradePool.filter(u => u.type === 'perk' && (player.upgrades[u.id] || 0) > 0);
+        this.el.draftSets.innerHTML = held.length
+            ? `<small>已持有</small>${held.map(u => `<span class="held" title="${esc(u.name)}">${icon(u.id)}<em>${player.upgrades[u.id]}</em></span>`).join('')}`
+            : '<small>尚未持有芯片</small>';
         const rc = Draft.rerollPT(), canR = !Draft.rerolled && player.pt + 1e-6 >= rc;
         this.el.draftReroll.classList.toggle('no', !canR);
         this.el.draftReroll.disabled = Draft.rerolled;
@@ -769,20 +742,12 @@ const UI = {
         let pips = '';
         if (it.max > 1) { pips = '<span class="pips">'; for (let k = 1; k <= it.max; k++) pips += `<i class="${k <= lvNow ? 'on' : (k === next ? 'next' : '')}"></i>`; pips += '</span>'; }
         const delta = lvNow > 0 ? `<span class="from">${esc(it.lv(lvNow))}</span> → ${esc(it.lv(next))}` : esc(it.lv(next));
-        // 选取后会激活的套装
-        let unlock = '';
-        if (!lvNow) for (const t of it.tags) {
-            const c = (Mods.count[t] || 0) + 1, k = SET_STEPS.indexOf(c);
-            if (k >= 0) unlock += `<div class="dcard-up" style="--tc:${TAGS[t].color}">激活 ${TAGS[t].name} ${['I', 'II', 'III'][k]}：${esc(TAGS[t].sets[k])}</div>`;
-        }
         return `<button class="dcard card r-${it.rarity}" data-draft="${i}" style="--d:${i * 70}ms">
             <div class="card-icon">${icon(it.id)}</div>
             <div class="card-main">
                 <div class="card-top"><b class="card-name">${esc(it.name)}</b><span class="tag rar">${r.name}</span><span class="tag">${lvNow ? `升级 Lv.${next}` : '新芯片'}</span></div>
-                ${this.tagChips(it, lvNow)}
                 <div class="card-desc">${esc(it.desc)}</div>
                 <div class="card-lv">${pips}<span class="delta">${delta}</span></div>
-                ${unlock}
             </div>
             <kbd class="dkey">${i + 1}</kbd>
         </button>`;
@@ -844,7 +809,6 @@ const UI = {
                 upgradePool.forEach(u => {
                     if (u.type === 'equip' && player.equipment[u.id] && player.equipment[u.id].equipped) html += `<div>${icon(u.id)}<span>${esc(u.name)}</span><em>LV${player.equipment[u.id].level}</em></div>`;
                 });
-                for (const t of Mods.ranked()) { const k = Mods.t(t); if (k) html += `<div>${icon('tag_' + t)}<span style="color:${TAGS[t].color}">${TAGS[t].name} ${['', 'I', 'II', 'III'][k]}</span><em>${Mods.count[t]} 件</em></div>`; }
                 ['wingman', 'arms_up', 'phase_dodge'].forEach(id => { const n = player.upgrades[id]; if (n) { const u = upgradePool.find(x => x.id === id); html += `<div>${icon(id)}<span>${esc(u.name)}</span><em>LV${n}</em></div>`; } });
             }
             const key = html || '<span class="sp-empty">尚未装配模块</span>';

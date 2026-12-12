@@ -22,7 +22,7 @@ const Arsenal = {
 
     // —— 强化系数 ——
     wingEff() { return 1 + (player.upgrades.wingman || 0) * this.A().wingLv.effect + Mods.wingDmg(); },
-    wingCd() { return Math.max(0.4, 1 - (player.upgrades.wingman || 0) * this.A().wingLv.cd - Mods.wingCdRed()) * (player.ship.wingCdMul || 1); },
+    wingCd() { return Math.max(0.4, 1 - (player.upgrades.wingman || 0) * this.A().wingLv.cd) * (player.ship.wingCdMul || 1); },
     wingLv() { return Math.min(3, player.upgrades.wingman || 0); },
     // 主炮伤害加成倍率（基础攻击科技 + 高能弹头），按比例传导给武装
     mainMul() {
@@ -30,7 +30,7 @@ const Arsenal = {
         return (b + [0, 2, 5, 9][p.tech.atk_dmg || 0]) * (1 + p.eq('high_explosive') * 0.2) / b;
     },
     subMul() { return (1 + (player.upgrades.arms_up || 0) * this.A().armsLv.dmg) * (1 + this.A().subShare * (this.mainMul() - 1)) * (1 + Mods.subDmg()); },
-    // 手动武装：实际消耗 / 冷却（含军械流派与芯片）
+    // 手动武装：实际消耗 / 冷却（含芯片）
     costOf(g) { return Math.round(this.A()[g.type].cost * Mods.armsCostMul() * 100) / 100; },
     // MS-9「弹药库」：1 发弹药抵 1 PT；payOf = 扣除弹药后实际要花的算力
     ammoCap() { const a = player && player.ship.ammo; return a ? a.cap : 0; },
@@ -59,7 +59,7 @@ const Arsenal = {
         };
         const lw = base ? 0 : this.wingLv(), la = base ? 0 : (p.upgrades.arms_up || 0), mm = base ? 1 : this.mainMul();
         const M = base ? null : Mods;
-        const wEff = 1 + lw * A.wingLv.effect + (M ? M.wingDmg() : 0), wCd = Math.max(0.4, 1 - lw * A.wingLv.cd - (M ? M.wingCdRed() : 0)) * (p.ship.wingCdMul || 1), wSh = 1 + (A.wingShare || 0) * (mm - 1);
+        const wEff = 1 + lw * A.wingLv.effect + (M ? M.wingDmg() : 0), wCd = Math.max(0.4, 1 - lw * A.wingLv.cd) * (p.ship.wingCdMul || 1), wSh = 1 + (A.wingShare || 0) * (mm - 1);
         const sMul = (1 + la * A.armsLv.dmg) * (1 + A.subShare * (mm - 1)) * (1 + (M ? M.subDmg() : 0)), sCd = Math.max(0.4, 1 - la * A.armsLv.cd);
         const mCd = M ? M.manualCdMul() : 1, zap = M ? M.zapMul() : 1, bl = M ? M.blastMul() : 1, rfaR = M ? M.rfaRate() : 1;
         const slots = p.shootSlots || 1, lz = eq('laser'), pu = eq('pulse'), sp = eq('spread');
@@ -181,11 +181,6 @@ const Arsenal = {
             for (let s = 0; s < g.size; s++) this.queue.push({ at: this.t + d0 + s * (def.stagger || 0), fn: () => this.launch(g, s, share) });
             pushFloatingText(player.x, player.y - 30, 'TWIN-LINK', '#e05cff', false, false, '', 7);
         }
-        // 军械 III：发射后有几率立即就绪
-        if (Mods.t('ORDN') >= 3 && Math.random() < 0.25) {
-            g.cd = 0;
-            pendingFX.push({ at: frameCount + 10, fn: () => { if (player) pushFloatingText(player.x, player.y - 40, 'RELOAD', '#e05cff', false, false, '', 7); } });
-        }
         EventBus.emit('ARMS_FIRED', { key: g.key, type: g.type });
         return true;
     },
@@ -253,7 +248,7 @@ const Arsenal = {
     },
 
     updateSubweapons(ranked) {
-        const A = this.A(), mul = this.subMul(), cdm = this.subCd() * Mods.autoArmsMul();
+        const A = this.A(), mul = this.subMul(), cdm = this.subCd();
         for (const g of this.groups) {
             if (g.kind !== 'subweapon') continue;
             if (g.type === 'rfa') {
@@ -295,7 +290,7 @@ const Arsenal = {
     },
 
     updateUnits(ranked) {
-        const A = this.A(), eff = this.wingEff(), cdm = this.wingCd() * Mods.autoArmsMul(), lv = this.wingLv();
+        const A = this.A(), eff = this.wingEff(), cdm = this.wingCd(), lv = this.wingLv();
         const orbiters = this.units.filter(u => u.type === 'as1' && u.state === 'orbit');
         // DS-1 目标：有自爆机时集火最危险的一架；否则各自拦截不同的高威胁敌弹
         const dsUnits = this.units.filter(u => u.type === 'ds1');

@@ -64,8 +64,8 @@ class Player {
     getStat(statName) {
         const t = this.tech;
         let base = this.baseStats[statName] || 0, inc = 1.0;
-        if (statName === 'maxHp') base += (t.hp_max || 0) * 20 + Mods.hpFlat();
-        if (statName === 'magnetRadius') base += (this.upgrades.magnet || 0) * 40 + (typeof Arsenal !== 'undefined' ? Arsenal.magnetBonus() : 0) + Mods.magnet();
+        if (statName === 'maxHp') base += (t.hp_max || 0) * 20;
+        if (statName === 'magnetRadius') base += (this.upgrades.magnet || 0) * 40 + (typeof Arsenal !== 'undefined' ? Arsenal.magnetBonus() : 0);
         if (statName === 'damage') {
             base += [0, 2, 5, 9][t.atk_dmg || 0];
             if (this.eq('high_explosive')) inc += this.eq('high_explosive') * 0.20;
@@ -425,7 +425,7 @@ class EnemyBullet {
             createExplosion(this.x, this.y, '#ff2a55', 6, 'small');
             return;
         }
-        // 擦弹（VX-3 魅影被动 / 擦弹流派）
+        // 擦弹（VX-3 魅影被动 / 擦弹类芯片）
         const g = Mods.grazeGain();
         if (g && !this.grazed && gameState === 'PLAYING') {
             const gr = Mods.grazeR();
@@ -1416,7 +1416,7 @@ function triggerAOE(x, y, exDmg = null, exR = null) {
             e.takeDamage(isCrit ? dmg * player.critDamage : dmg, Math.random() < 0.35, isCrit, 'aoe');
         }
     }
-    if ((level >= 3 || Mods.t('BLAST') >= 2) && exDmg === null) {
+    if ((level >= 3 || Mods.lv('p_shrapnel') >= 3) && exDmg === null) {
         for (const b of enemyBullets) if (b.active && (b.x - x) ** 2 + (b.y - y) ** 2 < (radius + 8) ** 2) { b.active = false; particles.push(new Particle(b.x, b.y, '#ffffff', 0, 0, 6)); }
     }
 }

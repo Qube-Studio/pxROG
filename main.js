@@ -310,7 +310,7 @@ const Systems = {
             }
             gainSkillEnergy(eco.kill_energy || 1);
         });
-        // —— 流派芯片：击杀触发 ——
+        // —— 战术芯片：击杀触发 ——
         EventBus.on('ENTITY_DIED', d => Mods.onKill(d));
         EventBus.on('ENTITY_DAMAGED', d => {
             if (!d.isPlayer) return;
@@ -397,7 +397,7 @@ const Systems = {
 // raw：不受「快速充能」加成（擦弹充能等）
 function gainSkillEnergy(n, raw) {
     if (!player || player.skillActiveTimer > 0) return;
-    const mult = raw ? 1 : 1 + (player.upgrades.rapid_charge || 0) * 0.15 + Mods.chargeBonus();
+    const mult = raw ? 1 : 1 + (player.upgrades.rapid_charge || 0) * 0.15;
     player.skillEnergy = Math.min(player.maxSkillEnergy, player.skillEnergy + n * mult);
 }
 
@@ -719,7 +719,7 @@ function buyShopItem(index) {
     if (player.pt < cost) { denyBuy(); return; }
     spend(cost);
     stats.purchases++;
-    shopInflation += WORKSHOP.data.economy.inflation_growth * Mods.inflMul();
+    shopInflation += WORKSHOP.data.economy.inflation_growth;
     if (opt.type === 'equip') {
         const e = player.equipment[opt.id];
         if (!e.owned) {
@@ -746,7 +746,7 @@ function refreshShop() {
     const rc = refreshCost();
     if (player.pt < rc) { denyBuy(); return; }
     if (Mods.st.freeRefresh > 0) Mods.st.freeRefresh--;
-    else { spend(rc); shopInflation += WORKSHOP.data.economy.refresh_inflation * Mods.inflMul(); }
+    else { spend(rc); shopInflation += WORKSHOP.data.economy.refresh_inflation; }
     generateShopItems();
     sfx('refresh');
     UI.renderTerminal();
@@ -795,7 +795,7 @@ function activateSkill() {
     if (!player || gameState !== 'PLAYING' || endingState !== 'none') return;
     if (player.skillEnergy >= player.maxSkillEnergy && player.skillCdTimer <= 0 && player.skillActiveTimer <= 0) {
         player.skillEnergy = 0;
-        const dur = 600 + (player.upgrades.skill_duration || 0) * 60 + Mods.skillDur();
+        const dur = 600 + (player.upgrades.skill_duration || 0) * 60;
         player.skillActiveTimer = dur; player.skillMaxTimer = dur;
         player.invincible = Math.max(player.invincible, 60);
         stats.skills++;
@@ -1394,8 +1394,8 @@ function finishRun(victory) {
     if (stats.armorAbsorbed >= 1) arms.push(['护甲承伤', `${Math.round(stats.armorAbsorbed)}`, 'gold']);
     if (stats.crystals) arms.push(['紫晶', `${stats.crystals}`, 'violet']);
     rows.push(...arms.slice(0, 3));
-    const top = Mods.ranked().filter(t => Mods.t(t) > 0).slice(0, 2);
-    if (top.length) rows.push(['流派', top.map(t => `${TAGS[t].name} ${['', 'I', 'II', 'III'][Mods.t(t)]}`).join(' · '), 'cyan']);
+    const chips = upgradePool.filter(u => u.type === 'perk' && (player.upgrades[u.id] || 0) > 0).length;
+    if (chips) rows.push(['战术芯片', `${chips} 枚`, 'cyan']);
     if (cas.mode === 'rhythm') rows.splice(2, 0, ['PERFECT 撞击', `${stats.perfects} / ${stats.rams}`, 'gold'], ['漏怪', `${stats.leaks}`, 'red']);
     else rows.splice(2, 0, ['受击次数', `${stats.hits}`, stats.hits ? 'red' : 'green']);
     let title, kicker;

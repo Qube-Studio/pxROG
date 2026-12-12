@@ -1,25 +1,26 @@
 // === modules.js ===
-// 流派系统：黑市商品与「战术芯片」都带 1–2 个流派标签，同流派凑齐 2 / 4 / 6 件激活套装加成。
-// 战役每隔一次休整、无尽模式每 100 秒弹出「补给协议」三选一，优先给出与已有流派相关的芯片。
+// 战术芯片：每枚芯片只写清自己的机制，搭配靠机制之间的互动自然形成，界面上不显示任何流派 / 套装。
+// 内部标签只用于暗中加权：黑市与「补给协议」更常给出和已有装备相关的芯片。
+// 战役每隔一次休整、无尽模式每 100 秒弹出「补给协议」三选一。
 // 运行时钩子集中在 Mods：dmgIn（敌机受伤）/ onHit（主炮命中）/ onKill / onGraze / onHurt / onSkill / onRest / tick。
 
 const TAG_ORDER = ['CRIT', 'BARRAGE', 'BLAST', 'SHOCK', 'BURN', 'SWARM', 'ORDN', 'GRAZE', 'BULWARK', 'OVER', 'GREED'];
-const SET_STEPS = [2, 4, 6];
+// 内部主题标签：只决定芯片配色与暗中加权，不在界面上显示
 const TAGS = {
-    CRIT:    { name: '暴击', en: 'CRIT',      color: '#ff6b8b', lo: '#b0123a', hi: '#ffc2cf', sets: ['暴击率 +5%', '暴击伤害 +40%', '暴击有 20% 几率致命一击（伤害再 ×2）'] },
-    BARRAGE: { name: '弹幕', en: 'BARRAGE',   color: '#d8f4ff', lo: '#4a7c99', hi: '#ffffff', sets: ['主炮射速 +8%', '主炮伤害 +12%，弹体 +20%', '每 8 轮齐射追加 10 发扇形弹'] },
-    BLAST:   { name: '爆破', en: 'BLAST',     color: '#ff9a3c', lo: '#a3420a', hi: '#ffd2a0', sets: ['爆炸范围 +15%', '爆炸伤害 +25%，爆炸会清除敌弹', '每 6 次击杀引发一次连锁大爆炸'] },
-    SHOCK:   { name: '雷电', en: 'SHOCK',     color: '#6fb7ff', lo: '#1d4f9c', hi: '#d2e8ff', sets: ['电弧跳跃 +1', '电弧伤害 +35%，电弧摧毁目标周围敌弹', '电弧击杀会再次分裂（最多 2 层）'] },
-    BURN:    { name: '灼烧', en: 'BURN',      color: '#ff5a36', lo: '#8a1c06', hi: '#ffb19c', sets: ['燃烧持续 +1 秒', '燃烧伤害 +40%', '燃烧中的敌机承伤 +20%，死亡时火焰爆炸'] },
-    SWARM:   { name: '蜂群', en: 'SWARM',     color: '#ffd23f', lo: '#a36d00', hi: '#fff3b0', sets: ['僚机伤害 +15%', '僚机冷却 -15%，额外部署 1 架浮游炮', '僚机伤害再 +30%，浮游炮子弹穿透 1 次'] },
-    ORDN:    { name: '军械', en: 'ORDNANCE',  color: '#e05cff', lo: '#7a1a99', hi: '#f3c2ff', sets: ['手动武装冷却 -10%', '副武器伤害 +20%，发射消耗 -25%', '手动武装发射后 25% 几率立即就绪'] },
-    GRAZE:   { name: '擦弹', en: 'GRAZE',     color: '#a99bff', lo: '#4c3aa8', hi: '#ddd6ff', sets: ['任何机体都能擦弹，擦弹半径 +4', '擦弹回复耐久（每秒最多 1.5）', '每 20 次擦弹释放相位脉冲：清弹 + 1 秒无敌'] },
-    BULWARK: { name: '装甲', en: 'BULWARK',   color: '#d1b07a', lo: '#6e5326', hi: '#f2e2c2', sets: ['最大耐久 +15', '承伤 -8%，护甲上限 +25', '每次休整获得「不屈」：致命伤害时保留 1 耐久'] },
-    OVER:    { name: '超载', en: 'OVERDRIVE', color: '#00e5ff', lo: '#00657a', hi: '#a8f7ff', sets: ['超载充能 +15%', '超载持续 +1.5 秒', '超载期间手动武装冷却 ×2 速，自动武装射速 +50%'] },
-    GREED:   { name: '贪婪', en: 'GREED',     color: '#3dff8a', lo: '#11a35a', hi: '#b8ffd6', sets: ['拾取半径 +30', '算力收益 +12%', '黑市热度增长减半，每次休整免费刷新 1 次'] }
+    CRIT:    { color: '#ff6b8b', lo: '#b0123a', hi: '#ffc2cf' },
+    BARRAGE: { color: '#d8f4ff', lo: '#4a7c99', hi: '#ffffff' },
+    BLAST:   { color: '#ff9a3c', lo: '#a3420a', hi: '#ffd2a0' },
+    SHOCK:   { color: '#6fb7ff', lo: '#1d4f9c', hi: '#d2e8ff' },
+    BURN:    { color: '#ff5a36', lo: '#8a1c06', hi: '#ffb19c' },
+    SWARM:   { color: '#ffd23f', lo: '#a36d00', hi: '#fff3b0' },
+    ORDN:    { color: '#e05cff', lo: '#7a1a99', hi: '#f3c2ff' },
+    GRAZE:   { color: '#a99bff', lo: '#4c3aa8', hi: '#ddd6ff' },
+    BULWARK: { color: '#d1b07a', lo: '#6e5326', hi: '#f2e2c2' },
+    OVER:    { color: '#00e5ff', lo: '#00657a', hi: '#a8f7ff' },
+    GREED:   { color: '#3dff8a', lo: '#11a35a', hi: '#b8ffd6' }
 };
 
-// 原有商品的流派标签
+// 原有商品的内部标签（暗中加权用）
 const ITEM_TAGS = {
     high_explosive: ['BARRAGE', 'BLAST'], burst_core: ['BARRAGE'], spread: ['BARRAGE'], pierce: ['BARRAGE'], homing: ['BARRAGE'],
     pulse: ['BARRAGE', 'CRIT'], laser: ['BARRAGE', 'SHOCK'], afterburn: ['BURN', 'BLAST'], aoe: ['BLAST'], proto2: ['BLAST'],
@@ -33,7 +34,8 @@ const REQ = {
     sub: () => !!player && (player.loadout.subweapon || []).length > 0,
     wing: () => !!player && ((player.loadout.wingman || []).length > 0 || (player.upgrades.p_hive || 0) > 0),
     as1: () => !!player && (player.loadout.wingman || []).includes('as1'),
-    blastArms: () => !!player && (player.loadout.subweapon || []).some(t => ['avenger', 'asr', 'cb5', 'flk'].includes(t))
+    blastArms: () => !!player && (player.loadout.subweapon || []).some(t => ['avenger', 'asr', 'cb5', 'flk'].includes(t)),
+    graze: () => Mods.grazeGain() > 0
 };
 
 // 战术芯片：r = 9×9 像素图标（# 主色 + 高光 - 暗部 o 副色）
@@ -47,6 +49,8 @@ const PERKS = [
       r: ['.........', '....#....', '....#....', '...#+#...', '####.#.##', '......#..', '......#..', '..o.o.o..', '.........'] },
     { id: 'p_overcrit', name: '超频暴击', rarity: 'L', tags: ['CRIT', 'OVER'], max: 1, prices: [9], desc: '超载期间暴击伤害 +100%；平时暴击击杀回充 1 点超载能量。', lv: () => '超载暴伤 +100%',
       r: ['...+#....', '..+#.....', '.+#####..', '...##....', '..##.o.o.', '.##...o..', '.#...o.o.', '.........', '.........'] },
+    { id: 'p_fatal', name: '致命一击', rarity: 'E', tags: ['CRIT'], max: 2, prices: [5, 8], desc: '暴击时有几率打出致命一击，这一击的伤害再翻倍（任何来源都算）。', lv: n => `几率 ${[0, 12, 20][n]}%`,
+      r: ['..#####..', '.#+++++#.', '#++#+#++#', '#+o#+#o+#', '#+++++++#', '.#+#+#+#.', '..#-#-#..', '..o...o..', '.o.....o.'] },
     // —— 弹幕 ——
     { id: 'p_sidearm', name: '侧翼速射', rarity: 'R', tags: ['BARRAGE'], max: 3, prices: [3, 5, 7], desc: '主炮每隔几轮齐射，从两翼追加 2 发斜向子弹。', lv: n => `每 ${[0, 3, 3, 2][n]} 轮 · ${[0, 60, 75, 75][n]}% 伤害`,
       r: ['+.......+', '.#.....#.', '..#.+.#..', '...#+#...', '....#....', '..o###o..', '.o.#-#.o.', '...-.-...', '.........'] },
@@ -56,19 +60,23 @@ const PERKS = [
       r: ['...+#+...', '..+#.#-..', '..#...#..', '..#...#..', '..#####..', '..#+++#..', '..#+++#..', '..#####..', '...---...'] },
     { id: 'p_spin', name: '旋转枪管', rarity: 'E', tags: ['BARRAGE', 'OVER'], max: 2, prices: [4, 7], desc: '持续作战时射速逐渐提升，5 秒达到最大；受击后重置。', lv: n => `射速最高 +${[0, 20, 35][n]}%`,
       r: ['..#####..', '.#+.#.+#.', '#..+#+..#', '#.##o##.#', '#+#ooo#+#', '#.##o##.#', '#..+#+..#', '.#+.#.+#.', '..#####..'] },
+    { id: 'p_fanfire', name: '扇面齐射', rarity: 'E', tags: ['BARRAGE'], max: 2, prices: [5, 8], desc: '主炮每 8 轮齐射，额外向前方泼出一排扇形弹（每发 60% 伤害）。', lv: n => `${[0, 6, 10][n]} 发扇形弹`,
+      r: ['o...o...o', '.#..#..#.', '..#.#.#..', '...###...', '....#....', '...+#-...', '..+###-..', '..#####..', '.........'] },
     // —— 爆破 ——
     { id: 'p_detonate', name: '殉爆', rarity: 'R', tags: ['BLAST'], max: 3, prices: [3, 5, 7], desc: '击毁敌机时有几率爆炸，波及周围敌机（主炮 ×3）。', lv: n => `殉爆几率 ${10 + n * 10}%`,
       r: ['#...+...#', '.#..#..#.', '..#+++#..', '.+++o+++.', '#+oo#oo+#', '.+++o+++.', '..#+++#..', '.#..#..#.', '#...-...#'] },
-    { id: 'p_shrapnel', name: '破片扩散', rarity: 'C', tags: ['BLAST'], max: 3, prices: [2, 3, 4.5], desc: '所有爆炸范围扩大。', lv: n => `爆炸范围 +${n * 12}%`,
+    { id: 'p_shrapnel', name: '破片扩散', rarity: 'C', tags: ['BLAST'], max: 3, prices: [2, 3, 4.5], desc: '所有爆炸范围扩大；Lv.3 起爆炸会清除范围内的敌弹。', lv: n => `爆炸范围 +${n * 12}%${n >= 3 ? ' · 清除敌弹' : ''}`,
       r: ['+...#...+', '.-.....-.', '...###...', '#.#+++#.#', '..#+o+#..', '#.#+++#.#', '...###...', '.-.....-.', '+...#...+'] },
     { id: 'p_demolition', name: '爆破专家', rarity: 'E', tags: ['BLAST', 'ORDN'], max: 3, prices: [4, 6, 8], desc: '爆炸类伤害提升：爆裂、导弹、火箭、核爆、坍缩、殉爆。', lv: n => `爆炸伤害 +${n * 15}%`,
       r: ['......o..', '.....o.o.', '....#....', '..#####..', '.#+++++#.', '.#++++-#.', '.#+++--#.', '.#-----#.', '..#####..'] },
     { id: 'p_cluster', name: '集束弹头', rarity: 'E', tags: ['BLAST', 'ORDN'], max: 2, prices: [5, 8], req: REQ.blastArms, desc: '导弹、火箭与炸弹爆炸时抛出子弹头（每枚 35% 伤害）。需要爆炸类副武器。', lv: n => `子弹头 ×${n + 1}`,
       r: ['....+....', '...+#-...', '...###...', '...###...', '..o.#.o..', '.o..#..o.', 'o...o...o', '..o...o..', '.........'] },
+    { id: 'p_chain', name: '连环爆破', rarity: 'L', tags: ['BLAST'], max: 1, prices: [9], desc: '每击毁 6 架敌机，在最后一架的位置引发一次大爆炸（主炮 ×6），并清除范围内的敌弹。', lv: () => '每 6 次击毁',
+      r: ['#.......#', '.#+#.#+#.', '.+o+.+o+.', '.#+#.#+#.', '....#....', '..#+o+#..', '..+ooo+..', '..#+o+#..', '...#.#...'] },
     // —— 雷电 ——
     { id: 'p_arcround', name: '电弧弹头', rarity: 'R', tags: ['SHOCK'], max: 3, prices: [3, 5, 7], desc: '主炮命中时有几率放出电弧（主炮 ×1.2，跳跃 2 次）。', lv: n => `触发 ${4 + n * 3}%`,
       r: ['....+....', '...+#-...', '...#o#...', '...#o#...', '..o#o#...', '.o.###.o.', 'o...#...o', '...o.o...', '..o...o..'] },
-    { id: 'p_capacitor', name: '电容阵列', rarity: 'E', tags: ['SHOCK', 'ORDN'], max: 2, prices: [5, 8], desc: '所有电弧（含雷暴 TS-7）伤害提升，跳跃次数增加。', lv: n => `电弧 +${n * 30}% · 跳跃 +${n}`,
+    { id: 'p_capacitor', name: '电容阵列', rarity: 'E', tags: ['SHOCK', 'ORDN'], max: 2, prices: [5, 8], desc: '所有电弧（含雷暴 TS-7）伤害提升，跳跃次数增加；Lv.2 起电弧会击碎目标周围的敌弹。', lv: n => `电弧 +${n * 30}% · 跳跃 +${n}${n >= 2 ? ' · 击碎敌弹' : ''}`,
       r: ['.#.#.#.#.', '#########', '#+++++++#', '#+#+#+#+#', '#+#+#+#+#', '#+++++++#', '#########', '..o...o..', '..o...o..'] },
     { id: 'p_staticfield', name: '静电力场', rarity: 'R', tags: ['SHOCK', 'BULWARK'], max: 3, prices: [3, 5, 7], desc: '每 0.75 秒电击机体附近的敌机，并击落 1 发敌弹。', lv: n => `电击 ${n} 个目标`,
       r: ['..o...o..', '.o.###.o.', '..#+++#..', '.#+#+#+#.', 'o#++o++#o', '.#+#+#+#.', '..#+++#..', '.o.###.o.', '..o...o..'] },
@@ -78,8 +86,10 @@ const PERKS = [
       r: ['....#....', '...#+#...', '..#+o+#..', '...#o#...', '...#o#...', '...#o#...', '..##o##..', '.#+++++#.', '.#######.'] },
     { id: 'p_ionburst', name: '离子爆裂', rarity: 'R', tags: ['SHOCK', 'BLAST'], max: 2, prices: [4, 6], desc: '被电弧击毁的敌机发生离子爆炸（主炮 ×2）。', lv: n => `爆炸半径 ${30 + n * 10}`,
       r: ['o...#...o', '.o..#..o.', '..o+#+o..', '...#+#...', '####o####', '...#+#...', '..o+#+o..', '.o..#..o.', 'o...#...o'] },
+    { id: 'p_fork', name: '分叉闪电', rarity: 'E', tags: ['SHOCK'], max: 2, prices: [5, 8], desc: '被电弧击毁的敌机会再放出一道电弧（主炮 ×0.9），分叉出的电弧也能继续分叉。', lv: n => `最多分叉 ${n} 层`,
+      r: ['....#....', '...##....', '..##.....', '.#####...', '...#.#...', '..#...#..', '.o.....o.', 'o.......o', '.........'] },
     // —— 灼烧 ——
-    { id: 'p_napalm', name: '凝固汽油', rarity: 'R', tags: ['BURN'], max: 3, prices: [3, 5, 7], desc: '主炮命中点燃敌机 3 秒，持续造成伤害（不叠加，刷新时长）。', lv: n => `每秒 主炮 ×${[0, 0.25, 0.4, 0.55][n]}`,
+    { id: 'p_napalm', name: '凝固汽油', rarity: 'R', tags: ['BURN'], max: 3, prices: [3, 5, 7], desc: '主炮命中点燃敌机，持续造成伤害（不叠加，刷新时长）。', lv: n => `每秒 主炮 ×${[0, 0.25, 0.4, 0.55][n]} · ${n >= 3 ? 4 : 3} 秒`,
       r: ['....#....', '...#+....', '...#+#...', '..#+o+#..', '..#ooo#..', '.#+ooo+#.', '.#++o++#.', '..#####..', '...---...'] },
     { id: 'p_wildfire', name: '野火蔓延', rarity: 'E', tags: ['BURN', 'BLAST'], max: 2, prices: [5, 8], desc: '燃烧中的敌机死亡时，火焰蔓延到附近敌机。', lv: n => `蔓延 ${n + 1} 个`,
       r: ['.#.....#.', '#+#...#+#', '#o#.#.#o#', '.#.#+#.#.', '...#o#...', '..#ooo#..', '.#+o+o+#.', '..#####..', '.........'] },
@@ -91,8 +101,10 @@ const PERKS = [
       r: ['....#....', '...#+#...', '..#+o+#..', '..#ooo#..', '...#o#...', '.........', '.o#####o.', '.#+++++#.', '.#######.'] },
     { id: 'p_heatsink', name: '热能回收', rarity: 'R', tags: ['BURN', 'GREED'], max: 2, prices: [3, 5], desc: '燃烧中的敌机被击毁时掉落更多算力。', lv: n => `算力 +${n * 30}%`,
       r: ['...#.#...', '..#.#.#..', '...#.#...', '....o....', '...ooo...', '..oo+oo..', '.ooo+ooo.', '..ooooo..', '...ooo...'] },
+    { id: 'p_pyre', name: '火葬', rarity: 'E', tags: ['BURN', 'BLAST'], max: 2, prices: [4, 7], desc: '燃烧中的敌机死亡时发生火焰爆炸，伤害取决于它身上的火势。', lv: n => `爆炸半径 ${[0, 36, 50][n]}`,
+      r: ['o...#...o', '...#+#...', '..#+#+#..', '.#+o#o+#.', '.#ooooo#.', '#+ooooo+#', '.#+ooo+#.', '..#####..', 'o.......o'] },
     // —— 蜂群 ——
-    { id: 'p_hive', name: '蜂巢扩编', rarity: 'E', tags: ['SWARM'], max: 2, prices: [6, 10], desc: '额外部署浮游炮 GT-2（不占挂点，跟随主炮射击）。', lv: n => `浮游炮 +${n}`,
+    { id: 'p_hive', name: '蜂巢扩编', rarity: 'E', tags: ['SWARM'], max: 2, prices: [6, 10], desc: '额外部署浮游炮 GT-2（不占挂点，跟随主炮射击）；Lv.2 起浮游炮子弹穿透 1 次。', lv: n => `浮游炮 +${n}${n >= 2 ? ' · 穿透' : ''}`,
       r: ['..#.#.#..', '.#+#+#+#.', '#+o#o#o+#', '.#+#+#+#.', '#+o#o#o+#', '.#+#+#+#.', '..#.#.#..', '.........', '.........'] },
     { id: 'p_relay', name: '中继火控', rarity: 'R', tags: ['SWARM'], max: 3, prices: [3, 5, 7], req: REQ.wing, desc: '全部僚机伤害提升。', lv: n => `僚机伤害 +${n * 15}%`,
       r: ['....o....', '...o.o...', '..o.#.o..', '....#....', '...#+#...', '..#+++#..', '.#.#+#.#.', '#..#.#..#', '...#.#...'] },
@@ -103,7 +115,7 @@ const PERKS = [
     { id: 'p_swarmlink', name: '蜂群意识', rarity: 'C', tags: ['SWARM', 'OVER'], max: 3, prices: [2, 3, 4], req: REQ.wing, desc: '僚机击毁敌机时回充超载能量。', lv: n => `每次 +${(n * 0.5).toFixed(1)} 能量`,
       r: ['.#.....#.', '#+#...#+#', '.#..o..#.', '...ooo...', '..o.o.o..', '...ooo...', '.#..o..#.', '#+#...#+#', '.#.....#.'] },
     // —— 军械 ——
-    { id: 'p_autoloader', name: '自动装填', rarity: 'R', tags: ['ORDN'], max: 3, prices: [3, 5, 7], req: REQ.manual, desc: '手动武装冷却缩短。', lv: n => `冷却 -${n * 8}%`,
+    { id: 'p_autoloader', name: '自动装填', rarity: 'R', tags: ['ORDN'], max: 3, prices: [3, 5, 7], req: REQ.manual, desc: '手动武装冷却缩短；Lv.3 起发射消耗 -25%。', lv: n => `冷却 -${n * 8}%${n >= 3 ? ' · 消耗 -25%' : ''}`,
       r: ['..#####..', '.#.....#.', '#..+#+..#', '#.+#.#+.#', '#.#.o.#.#', '#.+#.#+.#', '#..+#+..#', '.#.....#.', '..#####..'] },
     { id: 'p_twinlink', name: '双联击发', rarity: 'L', tags: ['ORDN'], max: 1, prices: [10], req: REQ.manual, desc: '手动武装发射时 30% 几率免费追加一轮齐射。', lv: () => '追加齐射 30%',
       r: ['.+#...+#.', '.##...##.', '.##...##.', '.##...##.', '.##...##.', '.##-o-##.', '.-o...o-.', '..o...o..', '.o.o.o.o.'] },
@@ -124,6 +136,10 @@ const PERKS = [
       r: ['.........', '..++++#..', '.......#.', '.+++++++#', '.......#.', '..++++#..', '.........', '.o.o.o.o.', '.........'] },
     { id: 'p_afterimage', name: '残影', rarity: 'R', tags: ['GRAZE', 'BULWARK'], max: 2, prices: [3, 5], desc: '受击后的无敌时间延长。', lv: n => `无敌 +${(n * 0.4).toFixed(1)} 秒`,
       r: ['...o.#...', '..o.#+#..', '.o.#+++#.', 'o.#+++++#', '..#+#+#+#', '.o.#.#.#.', 'o.......#', '.........', '.........'] },
+    { id: 'p_siphon', name: '汲能涂层', rarity: 'R', tags: ['GRAZE', 'BULWARK'], max: 2, prices: [3, 5], req: REQ.graze, desc: '擦弹时修复机体。需要擦弹能力。', lv: n => `每秒最多 +${[0, 1, 1.5][n]}`,
+      r: ['o.......o', '.o.....o.', '...#.#...', '..#+#+#..', '..#+++#..', '...#+#...', '....#....', '.o.....o.', 'o.......o'] },
+    { id: 'p_phase', name: '相位脉冲', rarity: 'E', tags: ['GRAZE'], max: 1, prices: [7], req: REQ.graze, desc: '每擦弹 20 次释放一次相位脉冲：清除周围敌弹，并获得 1 秒无敌。需要擦弹能力。', lv: () => '每 20 次擦弹',
+      r: ['..#####..', '.#.....#.', '#..+++..#', '#.+ooo+.#', '#.+ooo+.#', '#.+ooo+.#', '#..+++..#', '.#.....#.', '..#####..'] },
     // —— 装甲 ——
     { id: 'p_plating', name: '复合装甲', rarity: 'C', tags: ['BULWARK'], max: 3, prices: [2, 3.5, 5], desc: '护甲上限提升；每次休整获得护甲。', lv: n => `上限 +${n * 25} · 休整 +${n * 15}`,
       r: ['#########', '#+++#+++#', '#+--#+--#', '#########', '#+--#+--#', '#+--#+--#', '.#######.', '..#####..', '...###...'] },
@@ -133,6 +149,8 @@ const PERKS = [
       r: ['#.#.#.#.#', '.#.#.#.#.', '#.#o#.#.#', '.#ooo#.#.', '#.#o#.#.#', '.#.#.#o#.', '#.#.#ooo#', '.#.#.#o#.', '#.#.#.#.#'] },
     { id: 'p_fortress', name: '堡垒火力', rarity: 'R', tags: ['BULWARK', 'BARRAGE'], max: 3, prices: [3, 5, 7], desc: '拥有护甲时主炮伤害提升。', lv: n => `伤害 +${[0, 8, 14, 20][n]}%`,
       r: ['#.#.#.#.#', '#########', '#+++o+++#', '#++ooo++#', '#+++o+++#', '#++++++-#', '#+++++--#', '#########', '.........'] },
+    { id: 'p_undying', name: '不屈', rarity: 'L', tags: ['BULWARK'], max: 1, prices: [9], desc: '受到致命伤害时保留 1 点耐久并短暂无敌。触发后要等下一次休整才会重新充能。', lv: () => '每次休整 1 次',
+      r: ['.#######.', '#+++++++#', '#++oo+++#', '#+++o+++#', '#+++o+++#', '.#++o++#.', '.#+ooo+#.', '..#+++#..', '...###...'] },
     // —— 超载 ——
     { id: 'p_overflow', name: '能量回流', rarity: 'R', tags: ['OVER'], max: 3, prices: [3, 5, 7], desc: '超载结束时返还部分能量。', lv: n => `返还 ${5 + n * 10}%`,
       r: ['..#####..', '.#.....#.', '#.+++++.#', '#.+ooo+.#', '#.+ooo+.#', '#.+ooo+.#', '#.+++++.#', '.#.....#.', '..##o##..'] },
@@ -147,7 +165,7 @@ const PERKS = [
       r: ['....#....', '..#####..', '.#+.#....', '..###....', '....##...', '....#.#..', '.#####...', '...#.....', '.........'] },
     { id: 'p_bounty', name: '赏金猎人', rarity: 'E', tags: ['GREED', 'CRIT'], max: 2, prices: [4, 7], desc: '精英与大型敌机掉落的算力提升。', lv: n => `算力 +${n * 35}%`,
       r: ['.#######.', '#+++++++#', '#+o...o+#', '#+.o.o.+#', '#+..o..+#', '#+.o.o.+#', '#+o...o+#', '#+++++++#', '.#######.'] },
-    { id: 'p_haggle', name: '讨价还价', rarity: 'R', tags: ['GREED'], max: 2, prices: [4, 7], desc: '黑市商品价格降低。', lv: n => `价格 -${n * 8}%`,
+    { id: 'p_haggle', name: '讨价还价', rarity: 'R', tags: ['GREED'], max: 2, prices: [4, 7], desc: '黑市商品价格降低；Lv.2 起每次休整免费刷新 1 次货架。', lv: n => `价格 -${n * 8}%${n >= 2 ? ' · 免费刷新' : ''}`,
       r: ['....#####', '...#+++#.', '..#+o+#..', '.#+++#...', '#+++#....', '.#+#.....', '..#......', '.........', '.........'] },
     { id: 'p_combo', name: '连击银行', rarity: 'R', tags: ['GREED', 'BARRAGE'], max: 2, prices: [3, 5], desc: '连击奖励提升，连击窗口延长。', lv: n => `奖励 +${n * 40}% · 窗口 +${(n * 0.5).toFixed(1)}s`,
       r: ['.........', '.#.#.#.#.', '.#.#.#.#.', '.#.#.#.##', '.#.#.####', '.#.######', '.########', '.o.o.o.o.', '.........'] }
@@ -162,22 +180,7 @@ PERKS.forEach(p => {
     baseUpgradePool.push({ id: p.id, type: 'perk', name: p.name, rarity: p.rarity, tags: p.tags, desc: p.desc, lv: p.lv, req: p.req });
     if (!WORKSHOP.data.items[p.id]) WORKSHOP.data.items[p.id] = { prices: p.prices, max: p.max };
 });
-// 流派徽记图标（9×9）
-const TAG_ICON_ROWS = {
-    CRIT:    ['....#....', '..#####..', '.#..#..#.', '.#.....#.', '###.o.###', '.#.....#.', '.#..#..#.', '..#####..', '....#....'],
-    BARRAGE: ['.o..o..o.', '.#..#..#.', '.#..#..#.', '.#..#..#.', '.-..-..-.', '.........', '.o..o..o.', '.#..#..#.', '.-..-..-.'],
-    BLAST:   ['#...#...#', '.#..#..#.', '..#+++#..', '..+ooo+..', '###ooo###', '..+ooo+..', '..#+++#..', '.#..#..#.', '#...#...#'],
-    SHOCK:   ['.....##o.', '....##o..', '...##o...', '..######.', '.....##..', '....##...', '...##....', '..##.....', '.#.......'],
-    BURN:    ['....#....', '...##....', '...###.#.', '..####.#.', '.#####+#.', '.##+o+##.', '.#+ooo+#.', '.#+ooo+#.', '..#####..'],
-    SWARM:   ['...###...', '..#+o+#..', '...###...', '.........', '.###.###.', '#+o+#+o+#', '.###.###.', '.........', '.........'],
-    ORDN:    ['....o....', '...###...', '...#o#...', '...###...', '...###...', '...###...', '..#####..', '.##.#.##.', '.#..-..#.'],
-    GRAZE:   ['......##.', '.....#oo#', '......##.', '..+......', '.+.......', '+........', '+...###..', '.+.#+++#.', '..+#+++#.'],
-    BULWARK: ['.#######.', '#+++++++#', '#+ooooo+#', '#+ooooo+#', '#+ooooo+#', '.#+ooo+#.', '.#+ooo+#.', '..#+o+#..', '...###...'],
-    OVER:    ['..#####..', '.#.....#.', '#....o..#', '#...oo..#', '#.ooooo.#', '#..oo...#', '#..o....#', '.#.....#.', '..#####..'],
-    GREED:   ['..#####..', '.#+++++#.', '#++o+o++#', '#+ooooo+#', '#++o+o++#', '#+ooooo+#', '#++o+o++#', '.#+++++#.', '..#####..']
-};
-TAG_ORDER.forEach(t => { const T = TAGS[t]; ICONS['tag_' + t] = { c: { '#': T.color, '+': T.lo, '-': T.lo, 'o': T.hi }, r: TAG_ICON_ROWS[t] }; });
-// 工坊：流派系统可调参数
+// 工坊：芯片系统可调参数
 WORKSHOP.data.modules = { draftEveryRest: 2, endlessDraftEvery: 100, draftSkipPT: 2.5, draftRerollPT: 2, shopTagBias: 0.25, interestRate: 0.08, shopPerkWeight: 0.5 };
 rebuildPools();
 
@@ -185,16 +188,15 @@ const BLAST_TYPES = new Set(['mine', 'aoe', 'missile', 'rocket', 'nuke', 'well',
 const SUB_TYPES = new Set(['rfa', 'zap', 'missile', 'rocket', 'rail', 'well', 'flak', 'cluster', 'orbital', 'blade', 'seeker']);
 
 const Mods = {
-    count: {}, tier: {}, st: {}, inBlast: 0, curDepth: 0,
+    count: {}, st: {}, inBlast: 0, curDepth: 0,
     reset() {
-        this.count = {}; this.tier = {}; this.inBlast = 0; this.curDepth = 0;
+        this.count = {}; this.inBlast = 0; this.curDepth = 0;
         this.st = { volley: 0, bullets: 0, kills: 0, spin: 0, adren: 0, adrenT: 0, staticT: 0, grazeN: 0, goldT: 0, healBudget: 1.5, lastStand: 0, freeRefresh: 0, arcSfx: 0, blastSfx: 0, reactT: 0 };
     },
     on() { return !!player && !player.demo && !isAttract; },
     lv(id) { return (player && player.upgrades[id]) || 0; },
-    t(tag) { return this.tier[tag] || 0; },
-    // 重新统计流派件数（购买 / 装配 / 选取后调用）
-    refresh(announce = true) {
+    // 重新统计内部标签（只用于暗中加权；购买 / 装配 / 选取后调用）
+    refresh() {
         if (!player) return;
         const c = {};
         TAG_ORDER.forEach(t => { c[t] = 0; });
@@ -205,92 +207,68 @@ const Mods = {
         }
         const st = player.ship.tag;
         if (st && c[st] !== undefined) c[st]++;
-        // V7 新主炮各自带 1 件流派
         const pt = player.loadout && PRIMARY_TYPES[player.loadout.primary];
         if (pt && pt.tag && c[pt.tag] !== undefined) c[pt.tag]++;
-        const old = this.tier;
-        this.count = c; this.tier = {};
-        for (const t of TAG_ORDER) {
-            let k = 0; while (k < 3 && c[t] >= SET_STEPS[k]) k++;
-            this.tier[t] = k;
-            if (announce && k > (old[t] || 0) && this.on()) this.announce(t, k);
-        }
+        this.count = c;
+        // 「不屈」到手即充能一次，之后每次休整再充能
+        if (this.lv('p_undying') && !this.st.undyingInit) { this.st.undyingInit = 1; this.st.lastStand = 1; }
         if (typeof Arsenal !== 'undefined' && Arsenal.syncBonus) Arsenal.syncBonus();
     },
-    announce(t, k) {
-        const T = TAGS[t];
-        showSystemMessage(`>> 流派激活：${T.name} ${['', 'I', 'II', 'III'][k]} · ${T.sets[k - 1]}`, T.color);
-        pushFloatingText(player.x, player.y - 34, `${T.en} ${['', 'I', 'II', 'III'][k]}`, T.color, false, false, '', 8);
-        effects.push(new RingFX(player.x, player.y, 70, T.color, 20, 3));
-        sfx('synergy');
-    },
-    // 当前流派按件数排序（UI 用）
+    // 内部标签按件数排序（补给协议暗中加权用）
     ranked() { return TAG_ORDER.filter(t => this.count[t] > 0).sort((a, b) => this.count[b] - this.count[a] || TAG_ORDER.indexOf(a) - TAG_ORDER.indexOf(b)); },
 
     // ═════ 属性修正（entities.js getStat 调用）═════
     dmgInc() {
         if (!player) return 0;
         let v = this.lv('p_hollow') * 0.08;
-        if (this.t('BARRAGE') >= 2) v += 0.12;
         const f = this.lv('p_fortress'); if (f && player.armor > 0) v += [0, 0.08, 0.14, 0.2][f];
         const a = this.lv('p_adrenaline'); if (a && this.st.adren) v += this.st.adren * (a >= 2 ? 0.09 : 0.06);
         return v;
     },
-    rateInc() { let v = this.t('BARRAGE') >= 1 ? 0.08 : 0; const s = this.lv('p_spin'); if (s) v += (this.st.spin || 0) * (s >= 2 ? 0.35 : 0.2); return v; },
-    critRate() { return this.lv('p_conductor') * 0.03 + (this.t('CRIT') >= 1 ? 0.05 : 0); },
-    critDmg() { return (this.t('CRIT') >= 2 ? 0.4 : 0) + (this.lv('p_overcrit') && player && player.skillActiveTimer > 0 ? 1 : 0); },
-    hpFlat() { return this.t('BULWARK') >= 1 ? 15 : 0; },
-    magnet() { return this.t('GREED') >= 1 ? 30 : 0; },
+    rateInc() { const s = this.lv('p_spin'); return s ? (this.st.spin || 0) * (s >= 2 ? 0.35 : 0.2) : 0; },
+    critRate() { return this.lv('p_conductor') * 0.03; },
+    critDmg() { return this.lv('p_overcrit') && player && player.skillActiveTimer > 0 ? 1 : 0; },
     speedMul() { return 1 + this.lv('p_slipstream') * 0.06; },
     focusHitMul() { return 1 - this.lv('p_slipstream') * 0.08; },
-    bulletScale() { return 1 + this.lv('p_hollow') * 0.1 + (this.t('BARRAGE') >= 2 ? 0.2 : 0); },
-    armorCap() { return this.lv('p_plating') * 25 + (this.t('BULWARK') >= 2 ? 25 : 0); },
+    bulletScale() { return 1 + this.lv('p_hollow') * 0.1; },
+    armorCap() { return this.lv('p_plating') * 25; },
     hurtMul() {
-        let m = this.t('BULWARK') >= 2 ? 0.92 : 1;
-        const es = this.lv('p_escort'); if (es) m *= 1 - Math.min(4, Arsenal.units.length) * [0, 0.03, 0.05][es];
-        return m;
+        const es = this.lv('p_escort');
+        return es ? 1 - Math.min(4, Arsenal.units.length) * [0, 0.03, 0.05][es] : 1;
     },
     iframes() { return this.lv('p_afterimage') * 24; },
-    blastR() { return 1 + this.lv('p_shrapnel') * 0.12 + (this.t('BLAST') >= 1 ? 0.15 : 0); },
-    extraJumps() { return this.lv('p_capacitor') + (this.t('SHOCK') >= 1 ? 1 : 0) + ((player && player.ship.arcJumps) || 0); },
-    chargeBonus() { return this.t('OVER') >= 1 ? 0.15 : 0; },
+    blastR() { return 1 + this.lv('p_shrapnel') * 0.12; },
+    extraJumps() { return this.lv('p_capacitor') + ((player && player.ship.arcJumps) || 0); },
     naturalCharge() { return 1 + this.lv('p_battery') * 0.25; },
     energyPickup() { return 1 + this.lv('p_battery') * 0.4; },
-    skillDur() { return this.t('OVER') >= 2 ? 90 : 0; },
     // 武装
-    wingDmg() { return (this.t('SWARM') >= 1 ? 0.15 : 0) + (this.t('SWARM') >= 3 ? 0.3 : 0) + this.lv('p_relay') * 0.15; },
-    wingCdRed() { return this.t('SWARM') >= 2 ? 0.15 : 0; },
-    subDmg() { return (this.t('ORDN') >= 2 ? 0.2 : 0) + this.lv('p_heavyammo') * 0.12; },
+    wingDmg() { return this.lv('p_relay') * 0.15; },
+    subDmg() { return this.lv('p_heavyammo') * 0.12; },
     rfaRate() { return 1 + this.lv('p_heavyammo') * 0.1; },
-    manualCdMul() { return Math.max(0.4, 1 - (this.t('ORDN') >= 1 ? 0.1 : 0) - this.lv('p_autoloader') * 0.08); },
-    armsCostMul() { return this.t('ORDN') >= 2 ? 0.75 : 1; },
-    // 手动武装每帧冷却量：超载期间「浪涌协议」/ 超载 III 加速
-    cdTick() {
-        if (!player || player.skillActiveTimer <= 0) return 1;
-        return (1 + this.lv('p_surge')) * (this.t('OVER') >= 3 ? 2 : 1);
-    },
-    autoArmsMul() { return player && player.skillActiveTimer > 0 && this.t('OVER') >= 3 ? 1 / 1.5 : 1; },
-    bonusGT() { return this.lv('p_hive') + (this.t('SWARM') >= 2 ? 1 : 0); },
-    gtPierce() { return this.t('SWARM') >= 3 ? 1 : 0; },
-    zapMul() { return 1 + this.lv('p_capacitor') * 0.3 + (this.t('SHOCK') >= 2 ? 0.35 : 0); },
-    blastMul() { return 1 + this.lv('p_demolition') * 0.15 + (this.t('BLAST') >= 2 ? 0.25 : 0); },
+    manualCdMul() { return Math.max(0.4, 1 - this.lv('p_autoloader') * 0.08); },
+    armsCostMul() { return this.lv('p_autoloader') >= 3 ? 0.75 : 1; },
+    // 手动武装每帧冷却量：超载期间「浪涌协议」加速
+    cdTick() { return player && player.skillActiveTimer > 0 ? 1 + this.lv('p_surge') : 1; },
+    bonusGT() { return this.lv('p_hive'); },
+    gtPierce() { return this.lv('p_hive') >= 2 ? 1 : 0; },
+    zapMul() { return 1 + this.lv('p_capacitor') * 0.3; },
+    blastMul() { return 1 + this.lv('p_demolition') * 0.15; },
     // 火力评估（Boss 装甲适配）：触发类芯片对单个大型目标的等效主炮增伤
     fpMain() {
         const cr = player ? Math.min(1, player.critRate) : 0, L = id => this.lv(id);
         let m = 1 + L('p_execute') * 0.06;
         if (L('p_weakpoint')) m += (0.05 + L('p_weakpoint') * 0.05) * Math.min(1, cr * 3);
-        if (this.t('CRIT') >= 3) m += cr * 0.12;
-        if (L('p_napalm')) m += [0, 0.1, 0.15, 0.2][L('p_napalm')] * (1 + L('p_thermite') * 0.25) * (this.t('BURN') >= 2 ? 1.4 : 1);
-        if (L('p_napalm') || L('p_thermite')) m += L('p_incinerate') * 0.12 + (this.t('BURN') >= 3 ? 0.2 : 0);
+        m += cr * [0, 0.18, 0.3][L('p_fatal')];
+        if (L('p_napalm')) m += [0, 0.1, 0.15, 0.2][L('p_napalm')] * (1 + L('p_thermite') * 0.25);
+        if (L('p_napalm') || L('p_thermite')) m += L('p_incinerate') * 0.12;
         if (L('p_arcround')) m += (0.04 + L('p_arcround') * 0.03) * 1.2 * this.zapMul();
-        m += [0, 0.2, 0.25, 0.35][L('p_sidearm')] + [0, 0.06, 0.1][L('p_lethal')];
-        if (this.t('BARRAGE') >= 3) m += 0.2;
+        m += [0, 0.2, 0.25, 0.35][L('p_sidearm')] + [0, 0.06, 0.1][L('p_lethal')] + [0, 0.12, 0.2][L('p_fanfire')];
         if (L('p_stormcall')) m += 0.15 * this.zapMul();
         if (L('p_nova')) m += 0.05;
         return m;
     },
     // 经济
-    ptMul() { return 1 + (this.t('GREED') >= 2 ? 0.12 : 0) + ((player && player.ship.ptBonus) || 0); },
+    ptMul() { return 1 + ((player && player.ship.ptBonus) || 0); },
     dropMul(d) {
         let m = 1; const e = d.entity;
         if (d.isElite || (e && e.maxHp >= 150)) m += this.lv('p_bounty') * 0.35;
@@ -298,7 +276,6 @@ const Mods = {
         return m;
     },
     priceMul() { return 1 - this.lv('p_haggle') * 0.08; },
-    inflMul() { return this.t('GREED') >= 3 ? 0.5 : 1; },
     comboWindow() { return this.lv('p_combo') * 30; },
     comboMul() { return 1 + this.lv('p_combo') * 0.4; },
     shopBias(it) {
@@ -315,11 +292,12 @@ const Mods = {
         let m = 1;
         const ex = this.lv('p_execute'); if (ex && e.hp < e.maxHp * 0.3) m += ex * 0.2;
         if (e.vulnT > frameCount) m += e.vulnAmt || 0;
-        if (e.burnT > 0) { m += this.lv('p_incinerate') * 0.12; if (this.t('BURN') >= 3) m += 0.2; }
-        if (BLAST_TYPES.has(type)) { m += this.lv('p_demolition') * 0.15; if (this.t('BLAST') >= 2) m += 0.25; }
-        if (type === 'zap') { m += this.lv('p_capacitor') * 0.3; if (this.t('SHOCK') >= 2) m += 0.35; }
+        if (e.burnT > 0) m += this.lv('p_incinerate') * 0.12;
+        if (BLAST_TYPES.has(type)) m += this.lv('p_demolition') * 0.15;
+        if (type === 'zap') m += this.lv('p_capacitor') * 0.3;
         if (SUB_TYPES.has(type) && this.lv('p_thermite')) this.ignite(e, player.getStat('damage') * 0.3);
-        if (crit && this.t('CRIT') >= 3 && Math.random() < 0.2) {
+        const fa = this.lv('p_fatal');
+        if (crit && fa && Math.random() < [0, 0.12, 0.2][fa]) {
             m *= 2;
             if (config.dmgText && frameCount % 3 === 0) pushFloatingText(e.x, e.y - 20, 'FATAL', TAGS.CRIT.color, false, false, '', 7);
         }
@@ -352,15 +330,17 @@ const Mods = {
         if (sa && st.volley % (sa >= 3 ? 2 : 3) === 0) {
             for (const s of [-1, 1]) bullets.push(new Bullet(p.x + s * 12, p.y - 2, s * 3.2, -13, 3, 9, dmg * (sa >= 2 ? 0.75 : 0.6), 0, 1, cr, cd, 'cyan'));
         }
-        if (this.t('BARRAGE') >= 3 && st.volley % 8 === 0) {
-            for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i - 4.5) * 0.17; bullets.push(new Bullet(p.x, p.y - 6, Math.cos(a) * 12, Math.sin(a) * 12, 3, 8, dmg * 0.6, 0, 1, cr, cd, 'gold')); }
+        const ff = this.lv('p_fanfire');
+        if (ff && st.volley % 8 === 0) {
+            const n = ff >= 2 ? 10 : 6;
+            for (let i = 0; i < n; i++) { const a = -Math.PI / 2 + (i - (n - 1) / 2) * 0.17; bullets.push(new Bullet(p.x, p.y - 6, Math.cos(a) * 12, Math.sin(a) * 12, 3, 8, dmg * 0.6, 0, 1, cr, cd, 'gold')); }
         }
     },
     ignite(e, dps) {
         if (!e.active || e.hp <= 0 || e.isDecor) return;
-        const mul = (1 + this.lv('p_thermite') * 0.25) * (this.t('BURN') >= 2 ? 1.4 : 1);
+        const mul = 1 + this.lv('p_thermite') * 0.25;
         if (!(e.burnT > 0) || dps >= (e.burnBase || 0)) { e.burnBase = dps; e.burnDps = dps * mul; }
-        e.burnT = 180 + (this.t('BURN') >= 1 ? 60 : 0);
+        e.burnT = this.lv('p_napalm') >= 3 ? 240 : 180;
     },
     // 电弧：src 为敌机（先击中它）或坐标点；沿途跳向最近的敌机
     // opt.crit：每次放电都按机体暴击判定（电弧炮）；opt.falloff：每跳伤害衰减；opt.quiet：不播放音效
@@ -374,7 +354,7 @@ const Mods = {
             const crit = (opt.crit || this.lv('p_conductor') > 0) && Math.random() < player.critRate;
             hit.add(e);
             e.takeDamage(crit ? d * player.critDamage : d, true, crit, 'zap');
-            if (this.t('SHOCK') >= 2) for (const b of enemyBullets) if (b.active && (b.x - e.x) ** 2 + (b.y - e.y) ** 2 < 576) b.hurt(99);
+            if (this.lv('p_capacitor') >= 2) for (const b of enemyBullets) if (b.active && (b.x - e.x) ** 2 + (b.y - e.y) ** 2 < 576) b.hurt(99);
         };
         if (isE) strike(src); else jumps++;
         for (let j = 0; j < jumps; j++) {
@@ -407,7 +387,7 @@ const Mods = {
         this.inBlast++;
         for (const e of enemies) if (e.active && e.hp > 0 && (e.x - x) ** 2 + (e.y - y) ** 2 < (r + e.w * e.scale / 2) ** 2) e.takeDamage(dmg, Math.random() < 0.4, false, opt.type || 'blast');
         this.inBlast--;
-        if (this.t('BLAST') >= 2 || opt.clear) for (const b of enemyBullets) if (b.active && (b.x - x) ** 2 + (b.y - y) ** 2 < r * r) b.hurt(99);
+        if (this.lv('p_shrapnel') >= 3 || opt.clear) for (const b of enemyBullets) if (b.active && (b.x - x) ** 2 + (b.y - y) ** 2 < r * r) b.hurt(99);
         if (frameCount - this.st.blastSfx > 4) { this.st.blastSfx = frameCount; sfx(opt.big ? 'explodeL' : 'explodeS', { x }); }
     },
     // 集束弹头：导弹 / 火箭 / 炸弹爆炸后抛出子弹头
@@ -425,7 +405,7 @@ const Mods = {
         const e = d.entity || {}, dmg = player.getStat('damage');
         if (!this.inBlast) {
             const dt = this.lv('p_detonate'); if (dt && Math.random() < 0.1 + dt * 0.1) this.blast(d.x, d.y, 45, dmg * 3);
-            if (this.t('BLAST') >= 3 && ++this.st.kills >= 6) { this.st.kills = 0; this.blast(d.x, d.y, 80, dmg * 6, { big: true, color: '#ffd23f' }); }
+            if (this.lv('p_chain') && ++this.st.kills >= 6) { this.st.kills = 0; this.blast(d.x, d.y, 80, dmg * 6, { big: true, color: '#ffd23f', clear: true }); }
         }
         if (e.burnT > 0) {
             const wf = this.lv('p_wildfire');
@@ -433,13 +413,15 @@ const Mods = {
                 const near = enemies.filter(o => o !== e && onField(o) && !(o.burnT > 0) && (o.x - d.x) ** 2 + (o.y - d.y) ** 2 < 110 * 110).slice(0, wf + 1);
                 for (const o of near) { this.ignite(o, e.burnBase || dmg * 0.3); if (particles.length < 300) particles.push(new Particle(o.x, o.y, '#ff5a36', 0, -1, 14, 'spark')); }
             }
-            if (this.t('BURN') >= 3 && !this.inBlast) this.blast(d.x, d.y, 36, (e.burnDps || 0) * 2 + dmg, { color: '#ff5a36' });
+            const py = this.lv('p_pyre');
+            if (py && !this.inBlast) this.blast(d.x, d.y, py >= 2 ? 50 : 36, (e.burnDps || 0) * 2 + dmg, { color: '#ff5a36' });
             const fp = this.lv('p_flashpoint'); if (fp) gainSkillEnergy(fp);
         }
         if (d.cause === 'zap') {
             const ib = this.lv('p_ionburst');
             if (ib && !this.inBlast) this.blast(d.x, d.y, 30 + ib * 10, dmg * 2, { color: '#6fb7ff' });
-            if (this.t('SHOCK') >= 3 && this.curDepth < 2) {
+            const fk = this.lv('p_fork');
+            if (fk && this.curDepth < fk) {
                 const x = d.x, y = d.y, dep = this.curDepth + 1;
                 pendingFX.push({ at: frameCount + 4, fn: () => { if (player && player.hp > 0) this.arc({ x, y }, dmg * 0.9, 1, dep); } });
             }
@@ -452,15 +434,13 @@ const Mods = {
         if (!player) return 0;
         const s = player.ship, gs = this.lv('p_grazesense');
         let g = s.graze || 0;
-        if (!g && (gs || this.t('GRAZE') >= 1)) g = 0.4;
+        if (!g && gs) g = 0.4;
         return g ? g + gs * 0.25 : 0;
     },
     grazeR() {
         if (!player) return 0;
         const gs = this.lv('p_grazesense');
-        let r = Math.max(player.ship.grazeR || 0, gs ? [0, 20, 24][gs] : 0, this.t('GRAZE') >= 1 ? 18 : 0);
-        if (this.t('GRAZE') >= 1) r += 4;
-        return r;
+        return Math.max(player.ship.grazeR || 0, gs ? [0, 20, 24][gs] : 0);
     },
     onGraze(b) {
         if (!this.on()) return;
@@ -475,8 +455,8 @@ const Mods = {
         }
         const gg = this.lv('p_goldgraze');
         if (gg && frameCount - st.goldT > 8 && Math.random() < [0, 0.25, 0.4][gg]) { st.goldT = frameCount; items.push(new Item(b.x, b.y, 'pt_shard', 0.1 * DIFF_CONFIG[currentDifficulty].ptMod)); }
-        if (this.t('GRAZE') >= 2 && st.healBudget > 0) { const h = Math.min(0.3, st.healBudget); st.healBudget -= h; player.heal(h, false, true); }
-        if (this.t('GRAZE') >= 3 && ++st.grazeN >= 20) { st.grazeN = 0; this.phasePulse(); }
+        if (this.lv('p_siphon') && st.healBudget > 0) { const h = Math.min(0.3, st.healBudget); st.healBudget -= h; player.heal(h, false, true); }
+        if (this.lv('p_phase') && ++st.grazeN >= 20) { st.grazeN = 0; this.phasePulse(); }
     },
     phasePulse() {
         const x = player.x, y = player.y;
@@ -525,8 +505,8 @@ const Mods = {
             if (gain >= 0.1) { player.pt += gain; stats.ptEarned += gain; EventBus.emit('PT_GAINED', { amount: gain, big: true }); setTimeout(() => showSystemMessage(`>> 复利结算：算力 +${gain.toFixed(1)}`, TAGS.GREED.color), 1200); }
         }
         const pl = this.lv('p_plating'); if (pl) player.addArmor(pl * 15);
-        if (this.t('BULWARK') >= 3) this.st.lastStand = 1;
-        if (this.t('GREED') >= 3) this.st.freeRefresh = 1;
+        if (this.lv('p_undying')) this.st.lastStand = 1;
+        if (this.lv('p_haggle') >= 2) this.st.freeRefresh = 1;
     },
     tick() {
         if (!this.on() || player.hp <= 0) return;
@@ -542,7 +522,7 @@ const Mods = {
         }
         if (st.adrenT > 0 && --st.adrenT === 0) st.adren = 0;
         if (this.lv('p_spin')) st.spin = Math.min(1, st.spin + 1 / 300);
-        if (frameCount % 60 === 0) st.healBudget = 1.5;
+        if (frameCount % 60 === 0) st.healBudget = this.lv('p_siphon') >= 2 ? 1.5 : 1;
         // 静电力场
         const sf = this.lv('p_staticfield');
         if (sf && ++st.staticT >= 45) {
