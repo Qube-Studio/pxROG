@@ -306,6 +306,12 @@ body.touch .dcard { grid-template-columns: 46px 1fr; }
 .arm.nopt img { filter: grayscale(0.8) brightness(0.7); }
 .arm.nopt .arm-cost { color: var(--r-hi); background: var(--r-dk); box-shadow: 0 0 0 1px var(--r-lo); }
 .arm.deny { animation: shakeX 0.3s; }
+/* MS-9 弹药库：手动武装按钮旁的弹药格 */
+.ammo { display: flex; gap: 3px; justify-content: center; align-self: center; pointer-events: none; }
+.ammo i { position: relative; width: 9px; height: 12px; background: var(--n1); box-shadow: 0 0 0 1px var(--n3); overflow: hidden; }
+.ammo i::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--f, 0) * 100%); background: #7a1a99; }
+.ammo i.on { background: #e05cff; box-shadow: 0 0 0 1px #f3c2ff, 0 0 6px #e05cff; }
+.ammo i.on::after { display: none; }
 .arm.fired { animation: arm-fire 0.3s steps(3); }
 @keyframes arm-fire { 0% { --pb: var(--white); background: var(--ac); } }
 .arm:active { transform: translateY(2px); }
@@ -673,7 +679,10 @@ body.touch .keys-desk { display: none; }
 /* ═════════ 机库 ═════════ */
 .hangar { padding: calc(var(--safe-top) + 12px) 12px calc(var(--safe-bottom) + 12px); align-items: stretch; background: repeating-linear-gradient(to bottom, rgba(0, 229, 255, 0.025) 0 1px, transparent 1px 4px), rgba(5, 6, 15, 0.9); }
 .hg-mission { margin-left: auto; margin-right: 10px; padding: 3px 6px; color: var(--n5); background: var(--n1); white-space: nowrap; }
-.hg-ships { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 2px 2px 0; }
+.hg-ships { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px 8px; padding: 2px 2px 0; }
+.hg-note { margin-top: 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--n5); }
+.hg-note.dim { color: var(--n4); font-size: 12px; }
+.hg-note .tchip { margin: 0; }
 .hg-tab { --sc: var(--c); position: relative; height: 62px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 5px; padding-bottom: 6px; background: rgba(14, 16, 34, 0.86); }
 .hg-tab img { height: 30px; image-rendering: pixelated; filter: grayscale(0.7) brightness(0.75); transition: filter 0.1s; }
 .hg-tab small { font-family: var(--f-8); font-size: 8px; color: var(--n4); }

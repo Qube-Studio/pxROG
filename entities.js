@@ -47,7 +47,11 @@ class Player {
     }
 
     get maxSlots() { return this.baseSlots + (this.upgrades.slot || 0); }
-    get usedSlots() { let s = 0; for (const id in this.equipment) { const e = this.equipment[id]; if (e.equipped) s += e.slotCost; } return s; }
+    get usedSlots() {
+        let s = 0; for (const id in this.equipment) { const e = this.equipment[id]; if (e.equipped) s += e.slotCost; }
+        const P = this.loadout && PRIMARY_TYPES[this.loadout.primary]; if (P && P.slots) s += P.slots;   // V7 新主炮占用插槽
+        return s;
+    }
     get magnetRadius() { return this.getStat('magnetRadius'); }
     get maxArmor() { return 150 + Mods.armorCap(); }
     get speedMul() { return (this.ship.speed || 1) * Mods.speedMul(); }
@@ -137,6 +141,12 @@ class Player {
         const p2 = this.eq('proto2') > 0;
         const pulseLv = this.eq('pulse');
         const dmgMul = pulseLv ? 1.25 : 1;
+        // V7 新主炮（armory.js）接管射击
+        if (this.loadout && Armory.isNew(this.loadout.primary)) {
+            this.isFiringLaser = false;
+            Armory.fire(this, { rate, dmg, cr, cd, big, slots, gap: slots > 1 ? 12 : 0, skill, homingLv, homingTurn, pCnt, pRet });
+            return;
+        }
 
         const spawnBullet = (vx, vy, xo) => {
             const b = new Bullet(this.x + xo, this.y - this.h / 2 + 4, p2 ? vx * 0.66 : vx, p2 ? -10 : vy, 3 * big, 10 * big, dmg * dmgMul, pCnt, pRet, cr, cd, skill ? 'gold' : (p2 ? 'orange' : 'cyan'));
@@ -269,6 +279,7 @@ class Player {
         const maxHp = this.getStat('maxHp');
         let actual = isPercent ? Math.max(30, Math.floor(maxHp * amount)) : amount;
         actual *= (1 - (this.tech.def_red || 0) * 0.05) * Mods.hurtMul();
+        if (sourceStr === 'collision') actual *= this.ship.collideMul || 1;
         // 护甲优先承伤
         let absorbed = 0;
         if (this.armor > 0) { absorbed = Math.min(this.armor, actual); this.armor -= absorbed; actual -= absorbed; }
@@ -449,7 +460,7 @@ function endlessPressure() {
     return c && c.mode === 'endless' ? 1 + Math.max(0, gameTimeSeconds - 180) / 600 * 0.6 : 1;
 }
 // 伤害数字颜色（按伤害来源）
-const DMG_COLORS = { burn: '#ff7a3c', blast: '#ffb36b', cluster: '#ffb36b', flak: '#ffc58a', blade: '#e4c2ff', orbital: '#ffffff', seeker: '#ffe08a', flame: '#ff9a3c', laser: '#00e5ff', aoe: '#ff9a3c', zap: '#a8f7ff', rail: '#7df9ff', nuke: '#fff3b0', missile: '#e4c2ff', rocket: '#ff9aaf', wingman: '#ffe08a', gt2: '#ffe08a', rfa: '#ffc58a', well: '#c9a2ff' };
+const DMG_COLORS = { mine: '#ff9a3c', beam: '#a8f7ff', charge: '#7df9ff', sn8: '#3dff8a', burn: '#ff7a3c', blast: '#ffb36b', cluster: '#ffb36b', flak: '#ffc58a', blade: '#e4c2ff', orbital: '#ffffff', seeker: '#ffe08a', flame: '#ff9a3c', laser: '#00e5ff', aoe: '#ff9a3c', zap: '#a8f7ff', rail: '#7df9ff', nuke: '#fff3b0', missile: '#e4c2ff', rocket: '#ff9aaf', wingman: '#ffe08a', gt2: '#ffe08a', rfa: '#ffc58a', well: '#c9a2ff' };
 
 class BaseEnemy {
     constructor(x, y, sprite, hpRaw, weight, particleColor) {

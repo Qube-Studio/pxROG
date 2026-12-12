@@ -22,7 +22,7 @@ const Arsenal = {
 
     // —— 强化系数 ——
     wingEff() { return 1 + (player.upgrades.wingman || 0) * this.A().wingLv.effect + Mods.wingDmg(); },
-    wingCd() { return Math.max(0.4, 1 - (player.upgrades.wingman || 0) * this.A().wingLv.cd - Mods.wingCdRed()); },
+    wingCd() { return Math.max(0.4, 1 - (player.upgrades.wingman || 0) * this.A().wingLv.cd - Mods.wingCdRed()) * (player.ship.wingCdMul || 1); },
     wingLv() { return Math.min(3, player.upgrades.wingman || 0); },
     // 主炮伤害加成倍率（基础攻击科技 + 高能弹头），按比例传导给武装
     mainMul() {
@@ -32,6 +32,10 @@ const Arsenal = {
     subMul() { return (1 + (player.upgrades.arms_up || 0) * this.A().armsLv.dmg) * (1 + this.A().subShare * (this.mainMul() - 1)) * (1 + Mods.subDmg()); },
     // 手动武装：实际消耗 / 冷却（含军械流派与芯片）
     costOf(g) { return Math.round(this.A()[g.type].cost * Mods.armsCostMul() * 100) / 100; },
+    // MS-9「弹药库」：1 发弹药抵 1 PT；payOf = 扣除弹药后实际要花的算力
+    ammoCap() { const a = player && player.ship.ammo; return a ? a.cap : 0; },
+    ammoUse(g) { return Math.min(Math.floor(player.ammo || 0), Math.ceil(this.costOf(g) - 1e-6)); },
+    payOf(g) { return Math.max(0, Math.round((this.costOf(g) - this.ammoUse(g)) * 100) / 100); },
     cdOf(g) { return Math.round(this.A()[g.type].cd * (g.kind === 'wingman' ? this.wingCd() : this.subCd()) * Mods.manualCdMul()); },
     wingShare() { return 1 + (this.A().wingShare || 0) * (this.mainMul() - 1); },
     subCd() { return Math.max(0.4, 1 - (player.upgrades.arms_up || 0) * this.A().armsLv.cd); },
@@ -47,22 +51,29 @@ const Arsenal = {
         // 常态 / 超载两套主炮属性（基准状态按出击时数值手算）
         const sk = p.skillActiveTimer, S = p.baseStats;
         const stat = over => {
-            if (base) { const cr = S.critRate + (over ? 0.8 : 0); return { dmg: S.damage, rate: S.fireRate / (over ? 1.25 : 1), crit: 1 + Math.min(1, cr) * (S.critDamage + Math.max(0, cr - 1) - 1) }; }
+            if (base) { const cr = S.critRate + (over ? 0.8 : 0), cd = S.critDamage + Math.max(0, cr - 1); return { dmg: S.damage, rate: S.fireRate / (over ? 1.25 : 1), cr: Math.min(1, cr), cd, crit: 1 + Math.min(1, cr) * (cd - 1) }; }
             p.skillActiveTimer = over ? 1 : 0;
-            const r = { dmg: p.getStat('damage'), rate: p.getStat('fireRate'), crit: 1 + Math.min(1, p.getStat('critRate')) * (p.getStat('critDamage') - 1) };
+            const r = { dmg: p.getStat('damage'), rate: p.getStat('fireRate'), cr: Math.min(1, p.getStat('critRate')), cd: p.getStat('critDamage'), crit: 1 + Math.min(1, p.getStat('critRate')) * (p.getStat('critDamage') - 1) };
             p.skillActiveTimer = sk;
             return r;
         };
         const lw = base ? 0 : this.wingLv(), la = base ? 0 : (p.upgrades.arms_up || 0), mm = base ? 1 : this.mainMul();
         const M = base ? null : Mods;
-        const wEff = 1 + lw * A.wingLv.effect + (M ? M.wingDmg() : 0), wCd = Math.max(0.4, 1 - lw * A.wingLv.cd - (M ? M.wingCdRed() : 0)), wSh = 1 + (A.wingShare || 0) * (mm - 1);
+        const wEff = 1 + lw * A.wingLv.effect + (M ? M.wingDmg() : 0), wCd = Math.max(0.4, 1 - lw * A.wingLv.cd - (M ? M.wingCdRed() : 0)) * (p.ship.wingCdMul || 1), wSh = 1 + (A.wingShare || 0) * (mm - 1);
         const sMul = (1 + la * A.armsLv.dmg) * (1 + A.subShare * (mm - 1)) * (1 + (M ? M.subDmg() : 0)), sCd = Math.max(0.4, 1 - la * A.armsLv.cd);
         const mCd = M ? M.manualCdMul() : 1, zap = M ? M.zapMul() : 1, bl = M ? M.blastMul() : 1, rfaR = M ? M.rfaRate() : 1;
         const slots = p.shootSlots || 1, lz = eq('laser'), pu = eq('pulse'), sp = eq('spread');
         const gtN = this.groups.reduce((n, g) => n + (g.type === 'gt2' ? g.size : 0), 0);
         // 主炮（激光 / 脉冲点射 / 散射 / 爆裂 / 原型二式）+ 浮游炮
-        const gun = ({ dmg, rate, crit }) => {
+        const prim = p.loadout && Armory.isNew(p.loadout.primary) ? p.loadout.primary : null;
+        const gun = ({ dmg, rate, crit, cr, cd }) => {
             rate = Math.max(1, rate);
+            if (prim) {
+                // V7 新主炮：各自的单体输出公式（armory.js）
+                let main = Armory.mainDPS(prim, { dmg, rate, crit, cr, cd, aoe: eq('aoe'), zap, bl }, sp, slots);
+                if (M) main *= M.fpMain();
+                return main + gtN * dmg / (p.ship.dmgMul || 1) * A.gt2.dmgMul * wEff * crit * 60 / Math.max(6, rate * A.gt2.rateMul * wCd);
+            }
             const bc = pu >= 3 ? 4 : 3, cyc = pu ? rate * ([2.4, 2.0, 1.6][pu - 1] || 1.6) + bc * 4 : 1;
             let main;
             if (lz) main = dmg * (0.25 + (lz - 1) * 0.15) * slots * 12 * crit * (pu ? bc * 4 / cyc : 1);
@@ -80,8 +91,8 @@ const Arsenal = {
             if (M) main *= M.fpMain();
             return main + gtN * dmg / (p.ship.dmgMul || 1) * A.gt2.dmgMul * wEff * crit * 60 / Math.max(6, rate * A.gt2.rateMul * wCd);
         };
-        const U = 0.25;
-        let arms = gun(stat(false)) * (1 - U) + gun(stat(true)) * U;
+        const U = 0.25, s0 = stat(false);
+        let arms = gun(s0) * (1 - U) + gun(stat(true)) * U;
         // 其余武装
         const USE = 0.6;
         for (const g of this.groups) {
@@ -95,6 +106,7 @@ const Arsenal = {
                 case 'rg2': arms += n * d.dmg * sMul * 60 / (d.cd * sCd * mCd) * USE; break;
                 case 'gw9': arms += n * (d.implode + d.tickDmg * 20) * sMul * bl * 60 / (d.cd * sCd * mCd) * USE; break;
                 case 'pnam': arms += n * d.nukeDmg * wEff * wSh * bl * 60 / (d.cd * wCd * mCd) * USE * 0.6; break;   // 6 PT 一发，用得更省
+                default: arms += Armory.fp(g, { A, wingBase: s0.dmg / (p.ship.dmgMul || 1), wEff, wSh, wCd, sMul, sCd, mCd, bl, zap, cr: s0.cr, cd: s0.cd, USE });
             }
         }
         return arms;
@@ -103,8 +115,9 @@ const Arsenal = {
     // —— 根据玩家挂载生成单位与手动组 ——
     reset(p) {
         this.units = []; this.shots = []; this.fx = []; this.queue = []; this.groups = []; this.manual = []; this.t = 0;
-        decoys.length = 0;
+        decoys.length = 0; Armory.reset();
         if (!p || !p.ship) return;
+        p.ammo = p.ship.ammo && !p.demo ? Math.min(p.ship.ammo.cap, p.ship.ammo.start || 0) : 0;
         const lo = p.loadout || {}, ship = p.ship;
         let slot = 0;
         (ship.subweaponGroups || []).forEach((size, gi) => {
@@ -153,13 +166,14 @@ const Arsenal = {
         if (!g || !player || player.hp <= 0 || gameState !== 'PLAYING' || endingState !== 'none') return false;
         const def = this.A()[g.type];
         if (g.cd > 0) { sfx('deny'); EventBus.emit('ARMS_DENY', { key: g.key, reason: 'cd' }); return false; }
-        const cost = this.costOf(g);
+        const cost = this.payOf(g), use = this.ammoUse(g);
         if (player.pt + 1e-6 < cost) { sfx('deny'); EventBus.emit('ARMS_DENY', { key: g.key, reason: 'pt' }); return false; }
         player.pt = Math.max(0, Math.round((player.pt - cost) * 1000) / 1000);
+        if (use) player.ammo -= use;
         stats.ptSpent += cost; stats.armsFired = (stats.armsFired || 0) + 1;
         g.cdMax = this.cdOf(g);
         g.cd = g.cdMax;
-        const share = { target: this.pickTarget(g.type === 'avenger' ? 'tough' : 'threat') };
+        const share = { target: this.pickTarget(g.type === 'avenger' || g.type === 'orb' ? 'tough' : 'threat') };
         for (let s = 0; s < g.size; s++) this.queue.push({ at: this.t + s * (def.stagger || 0), fn: () => this.launch(g, s, share) });
         // 双联击发：免费追加一轮齐射
         if (Mods.lv('p_twinlink') && Math.random() < 0.3) {
@@ -202,6 +216,7 @@ const Arsenal = {
                 this.shots.push(new PnamDrone(u ? u.x : player.x, u ? u.y : player.y + 16)); sfx('missile'); break;
             }
             case 'sh3': decoys.push(new Decoy(player.x + ox * 2, player.y - 20)); sfx('decoy'); break;
+            default: Armory.launch(g, s, share);
         }
     },
 
@@ -213,13 +228,15 @@ const Arsenal = {
         for (let i = this.queue.length - 1; i >= 0; i--) if (this.queue[i].at <= this.t) { const q = this.queue[i]; this.queue.splice(i, 1); q.fn(); }
         const ct = Mods.cdTick();
         for (const g of this.groups) if (g.cd > 0) g.cd = Math.max(0, g.cd - ct);
+        const am = player.ship.ammo;
+        if (am && !player.demo) player.ammo = Math.min(am.cap, (player.ammo || 0) + ct / am.every);
         if (player.hp <= 0) return;
 
         // 组目标：按威胁排名分配，不同组锁定不同敌机
         const ranked = enemies.filter(onField).sort((a, b) => enemyThreat(b) - enemyThreat(a));
         let ri = 0;
         for (const g of this.groups) {
-            if (g.type === 'as1' || g.type === 'rfa') {
+            if (g.type === 'as1' || g.type === 'rfa' || ARMORY_TARGETED.has(g.type)) {
                 if (!g.target || !onField(g.target) || this.t % 30 === 0) g.target = ranked[Math.min(ri, ranked.length - 1)] || null;
                 ri++;
             }
@@ -232,6 +249,7 @@ const Arsenal = {
         this.shots = this.shots.filter(s => s.active);
         this.fx = this.fx.filter(f => f.life > 0);
         for (let i = decoys.length - 1; i >= 0; i--) if (!decoys[i].active) decoys.splice(i, 1);
+        Armory.update();
     },
 
     updateSubweapons(ranked) {
@@ -272,7 +290,7 @@ const Arsenal = {
                     g.timers[s] = Math.round(A.ts7.interval * cdm);
                     if (!player.demo) sfx('zap');
                 }
-            }
+            } else Armory.autoSub(g, { A, cdm, ranked, mul });
         }
     },
 
@@ -348,6 +366,7 @@ const Arsenal = {
                     u.hidden = u.g.cd > 0 && since >= (A[u.type].stagger || 0) * u.s;
                     break;
                 }
+                default: Armory.unit(u, { A, eff, cdm, ranked });
             }
         }
     },
@@ -407,6 +426,7 @@ const Arsenal = {
     },
     draw(ctx) {
         for (const s of this.shots) if (!s.under) s.draw(ctx);
+        Armory.draw(ctx);
         for (const u of this.units) this.drawUnit(ctx, u);
         for (const f of this.fx) {
             const k = f.life / f.max;
@@ -436,9 +456,10 @@ const Arsenal = {
     },
     drawUnit(ctx, u) {
         if (u.hidden || u.state === 'dead') return;
-        const spr = { as1: sprites.drone_as1, ds1: sprites.drone_ds1, gt2: sprites.drone_gt2, mr5: sprites.drone_mr5, pnam: sprites.drone_pnam, sh3: sprites['ship_' + player.shipId + '_holo'] }[u.type];
+        if (Armory.drawUnit(ctx, u)) return;
+        const spr = { as1: sprites.drone_as1, ds1: sprites.drone_ds1, gt2: sprites.drone_gt2, mr5: sprites.drone_mr5, pnam: sprites.drone_pnam, sh3: sprites['ship_' + player.shipId + '_holo'] }[u.type] || sprites['drone_' + u.type];
         if (!spr) return;
-        const glow = { as1: sprites.glowGold, ds1: sprites.glowCyan, gt2: sprites.glowCyan, mr5: sprites.glowGreen, pnam: sprites.glowWhite, sh3: sprites.glowViolet }[u.type];
+        const glow = ARMS_GLOW(u.type);
         ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.45 + Math.sin(u.bob * 2) * 0.12;
         ctx.drawImage(glow, u.x - 9, u.y - 9, 18, 18);
         ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';

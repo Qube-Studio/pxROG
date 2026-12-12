@@ -591,7 +591,13 @@ const Attract = {
         { ship: 'rtg2', lo: { wingman: ['as1'], subweapon: ['asr'] }, eq: { laser: 1 } },
         { ship: 'vx3',  lo: { wingman: ['gt2', 'sh3'], subweapon: ['ts7', 'rg2'] }, eq: { homing: 2, pierce: 2 } },
         { ship: 'hb4',  lo: { wingman: ['ds1', 'pnam'], subweapon: ['gw9'] }, eq: { pulse: 3, high_explosive: 2 } },
-        { ship: 'vx3',  lo: { wingman: ['as1', 'mr5'], subweapon: ['rfa', 'rg2'] }, eq: { spread: 3 } }
+        { ship: 'vx3',  lo: { wingman: ['as1', 'mr5'], subweapon: ['rfa', 'rg2'] }, eq: { spread: 3 } },
+        { ship: 'sp5',  lo: { primary: 'flame', wingman: ['fl2', 'ob3'], subweapon: ['cb5'] }, eq: {} },
+        { ship: 'es6',  lo: { primary: 'arc', wingman: ['lz4', 'em5'], subweapon: ['ts7'] }, eq: {} },
+        { ship: 'cv7',  lo: { primary: 'needle', wingman: ['gt2', 'as1', 'mn6', 'sn8'], subweapon: [] }, eq: {} },
+        { ship: 'ms9',  lo: { primary: 'charge', wingman: ['ds1'], subweapon: ['flk', 'orb', 'bmr'] }, eq: {} },
+        { ship: 'rtg2', lo: { primary: 'scatter', wingman: ['ob3'], subweapon: ['htr'] }, eq: { spread: 1 } },
+        { ship: 'vx3',  lo: { primary: 'wave', wingman: ['sn8', 'em5'], subweapon: ['flk', 'tm1'] }, eq: {} }
     ],
     start() {
         isAttract = true; currentDifficulty = currentDifficulty || 0;
@@ -603,7 +609,7 @@ const Attract = {
         const pr = this.PRESETS[this.build % this.PRESETS.length];
         const ox = player && player.demo ? player.x : width / 2;
         player = new Player(true, pr.ship); player.x = player.targetX = ox; player.y = height * 0.78; player.targetY = player.y;
-        player.loadout = { primary: 'none', wingman: pr.lo.wingman.slice(), subweapon: pr.lo.subweapon.slice() };
+        player.loadout = { primary: pr.lo.primary || 'none', wingman: pr.lo.wingman.slice(), subweapon: pr.lo.subweapon.slice() };
         for (const id in player.equipment) { const e = player.equipment[id]; e.owned = !!pr.eq[id]; e.equipped = !!pr.eq[id]; e.level = pr.eq[id] || 0; }
         player.upgrades.wingman = this.build % 2 ? 2 : 1;
         Arsenal.reset(player);
@@ -636,6 +642,8 @@ const Attract = {
 function itemAllowed(item, ignoreUnlock) {
     const cas = getCassette(), list = cas.shopItems || 'ALL';
     if (item.hangarOnly) return false;
+    const PT = player && player.loadout && PRIMARY_TYPES[player.loadout.primary];
+    if (PT && PT.no && PT.no.includes(item.id)) return false;   // 与当前主炮不兼容的模块
     if (item.req && !item.req()) return false;
     if (list !== 'ALL' && !list.includes(item.id)) return false;
     if (list === 'ALL' && item.listOnly) return false;
@@ -976,8 +984,8 @@ function updateWorld(active) {
     const alive = player && (player.hp > 0 || player.demo) && endingState !== 'playerDead';
     if (active && alive) { player.update(); Arsenal.update(); Mods.tick(); }
     for (const b of bullets) b.update();
-    for (const e of enemies) if (e.active) e.update();
-    for (const b of enemyBullets) b.update();
+    for (const e of enemies) if (e.active && !Armory.skipEnemy(e)) e.update();   // EMP 瘫痪 / 时滞减速
+    for (const b of enemyBullets) if (!Armory.skipBullet(b)) b.update();
     for (const it of items) it.update();
     for (const p of particles) p.update();
     for (const f of effects) f.update();
@@ -1009,10 +1017,11 @@ function collide() {
             b.hitEnemies.add(e);
             e.takeDamage(dmg, true, crit, b.dmgType || 'normal');
             const proc = !b.isRFA && b.color !== 'wing' && !b.noProc;   // 副武器 / 浮游炮 / 衍生子弹不触发爆裂、余烬与芯片
-            if (proc) Mods.onHit(e, dmg, crit, 'bullet');
+            const pk = b.procK ?? 1;   // 多弹丸主炮（霰弹 / 针刺）按弹丸数折算触发率
+            if (proc) Mods.onHit(e, dmg, crit, 'bullet', pk);
             if (b.isP2) { b.active = false; triggerP2Explosion(b.x, b.y, b.damage); break; }
-            if (proc && aoeLv > 0) triggerAOE(b.x, b.y);
-            if (proc && burnLv > 0 && Math.random() < burnLv * 0.25 * 0.35) {
+            if (proc && aoeLv > 0 && (pk >= 1 || Math.random() < pk)) triggerAOE(b.x, b.y);
+            if (proc && burnLv > 0 && Math.random() < burnLv * 0.25 * 0.35 * pk) {
                 let n = 0; for (const f of effects) if (f instanceof BurnZone) n++;
                 if (n < 6) effects.push(new BurnZone(b.x, b.y, player.getStat('damage') * 0.3, 26));
             }
@@ -1092,7 +1101,7 @@ function render() {
     const showArms = player && endingState !== 'playerDead' && (player.hp > 0 || player.demo) && gameState !== 'RESULTS';
     if (showArms) Arsenal.drawUnder(g);
     for (const e of enemies) e.draw(g);
-    Mods.drawStatus(g);
+    Mods.drawStatus(g); Armory.drawStatus(g);
     g.globalCompositeOperation = 'lighter';
     for (const b of bullets) b.drawGlow(g);
     g.globalCompositeOperation = 'source-over';
@@ -1179,7 +1188,7 @@ function loadoutFor(shipId) {
 }
 function saveLoadoutPref(shipId, lo) { const all = loadoutPrefs(); all[shipId] = lo; Store.set('pxrog.loadout', all); Store.set('pxrog.ship', shipId); }
 function applyLoadout(p, lo) {
-    p.loadout = { primary: lo.primary === 'proto2' ? 'proto2' : 'none', wingman: lo.wingman.slice(), subweapon: lo.subweapon.slice() };
+    p.loadout = { primary: PRIMARY_TYPES[lo.primary] ? lo.primary : 'none', wingman: lo.wingman.slice(), subweapon: lo.subweapon.slice() };
     const e = p.equipment.proto2;
     if (e && p.loadout.primary === 'proto2') { e.owned = true; e.level = 1; e.equipped = true; e.canUnequip = false; }
 }
@@ -1247,6 +1256,7 @@ function startGame(levelId, opts) {
     const shipId = rhythmMode ? 'rt1' : (ck ? ck.ship : (SHIPS[opts.ship] ? opts.ship : 'rt1'));
     player = new Player(false, shipId);
     if (!rhythmMode) applyLoadout(player, ck ? ck.loadout : (opts.loadout || loadoutFor(shipId)));
+    if (!rhythmMode && player.ship.startUps) for (const k in player.ship.startUps) player.upgrades[k] = Math.max(player.upgrades[k] || 0, player.ship.startUps[k]);
     lastRun = { ship: shipId, loadout: rhythmMode ? null : JSON.parse(JSON.stringify(player.loadout)) };
     if (cas.startPT) player.pt = cas.startPT;
     if (cas.state) Object.assign(cas.state, { currentWave: 0, waveTimer: 0, spawned: 0, lastSpawn: 0, timerDone: false, waitFrames: 0, announced: false });

@@ -33,8 +33,10 @@ function armsSpecs(id) {
         case 'none': return [['插槽', '0'], ['弹道', '直射']];
         case 'proto2': return [['插槽', '2'], ['射程', '40% 屏高'], ['爆炸', '75% 伤害']];
     }
-    return [];
+    return Armory.specs(id) || [];
 }
+// 主炮占用的插槽数（原型二式按模块计 2 格；V7 新主炮见 PRIMARY_TYPES.slots）
+function primarySlots(id) { return id === 'proto2' ? 2 : ((PRIMARY_TYPES[id] || {}).slots || 0); }
 
 const UI = {
     el: {}, current: null, termTab: 'shop', settingsFrom: null, setTab: 'control',
@@ -275,7 +277,8 @@ const UI = {
             const T = armsType(g.kind, g.type), def = WORKSHOP.data.arsenal[g.type] || {};
             return `<button class="arm" data-arm="${g.key}" style="--ac:${T.color}" aria-label="${esc(T.name)}">${icon(g.type)}<i class="arm-cd"></i><span class="arm-t"></span>`
                 + `<b class="arm-cost">${Arsenal.costOf(g)}</b>${g.size > 1 ? `<em class="arm-n">×${g.size}</em>` : ''}<kbd class="khint">${g.key}</kbd></button>`;
-        }).join('');
+        }).join('') + (Arsenal.ammoCap() && Arsenal.manual.length ? `<div class="ammo" aria-label="弹药">${'<i></i>'.repeat(Arsenal.ammoCap())}</div>` : '');
+        this._ammo = $$('.ammo i', box); this._ammoK = -1;
         this._arms = $$('.arm', box);
         this._armState = [];
     },
@@ -283,7 +286,7 @@ const UI = {
         if (!this._arms) return;
         Arsenal.manual.forEach((g, i) => {
             const b = this._arms[i]; if (!b) return;
-            const cost = Arsenal.costOf(g), cool = g.cd > 0, nopt = !cool && player.pt + 1e-6 < cost;
+            const cost = Arsenal.payOf(g), cool = g.cd > 0, nopt = !cool && player.pt + 1e-6 < cost;
             const st = (this._armState[i] = this._armState[i] || {});
             if (st.cost !== cost) { st.cost = cost; const cb = b.querySelector('.arm-cost'); if (cb) cb.textContent = cost; }
             const k = cool ? (g.cd / Math.max(1, g.cdMax)).toFixed(2) : '0';
@@ -293,6 +296,11 @@ const UI = {
             const cls = cool ? 'cool' : (nopt ? 'nopt' : 'ready');
             if (st.c !== cls) { b.classList.remove('cool', 'nopt', 'ready'); b.classList.add(cls); st.c = cls; }
         });
+        // 弹药格：整发亮起，正在装填的一格显示进度
+        if (this._ammo && this._ammo.length) {
+            const a = player.ammo || 0, k = Math.round(a * 10);
+            if (k !== this._ammoK) { this._ammoK = k; this._ammo.forEach((n, i) => { n.className = a >= i + 1 ? 'on' : ''; n.style.setProperty('--f', a > i && a < i + 1 ? (a - i).toFixed(2) : 0); }); }
+        }
     },
     shakeSkill() { const n = this.el.btnSkill; n.classList.remove('shake'); void n.offsetWidth; n.classList.add('shake'); },
 
@@ -410,7 +418,7 @@ const UI = {
         // 挂点
         const slotBtn = (key, kind, id, size, label) => {
             const T = armsType(kind, id), def = WORKSHOP.data.arsenal[id] || {};
-            const mode = kind === 'primary' ? (id === 'proto2' ? '占 2 插槽' : '无需插槽') : `${ARSENAL_LABEL[T.mode]}${T.mode === 'manual' ? ' · 按键发射' : ''}`;
+            const mode = kind === 'primary' ? (primarySlots(id) ? `占 ${primarySlots(id)} 插槽${T.tag ? ` · ${TAGS[T.tag].name}` : ''}` : '无需插槽') : `${ARSENAL_LABEL[T.mode]}${T.mode === 'manual' ? ' · 按键发射' : ''}`;
             const right = kind === 'primary' ? '' : `×${size} 挂点${T.mode === 'manual' ? `<br><span class="m">${def.cost} PT / 次</span>` : ''}`;
             return `<button class="hg-slot${h.slot === key ? ' sel' : ''}" data-slot="${key}" style="--ac:${T.color}" aria-label="${label}：${esc(T.name)}">
                 ${icon(id === 'none' ? 'vulcan' : id)}<span><b>${esc(T.code)} · ${esc(T.name)}</b><small>${mode}</small></span><em>${right}</em></button>`;
@@ -431,12 +439,15 @@ const UI = {
             tray += `<div class="hg-tray-head"><span>${title}</span><small>${K === 'primary' ? 'PRIMARY' : `${size} 挂点 · 同型号`}</small></div>`;
             for (const id in table) {
                 const T = table[id];
-                const sub = K === 'primary' ? (id === 'proto2' ? '2 SLOT' : 'FREE') : (T.mode === 'manual' ? `${WORKSHOP.data.arsenal[id].cost}PT` : 'AUTO');
+                const sub = K === 'primary' ? (primarySlots(id) ? `${primarySlots(id)} SLOT` : 'FREE') : (T.mode === 'manual' ? `${WORKSHOP.data.arsenal[id].cost}PT` : 'AUTO');
                 tray += `<button class="hg-opt${id === cur ? ' on' : ''}" data-pick="${id}" style="--ac:${T.color}">${icon(id === 'none' ? 'vulcan' : id)}<span><b>${esc(T.name)}</b><small>${esc(T.code)} · ${sub}</small></span></button>`;
             }
             const T = table[cur];
             const specs = armsSpecs(cur).map(([k, v]) => `<span>${k} <i>${esc(v)}</i></span>`).join('');
-            tray += `<div class="hg-detail" style="--ac:${T.color}"><p>${esc(T.desc)}</p><div class="specs">${specs}</div></div>`;
+            let extra = '';
+            if (K === 'primary' && T.tag) { const G = TAGS[T.tag]; extra += `<p class="hg-note"><span class="tchip" style="--tc:${G.color}">${icon('tag_' + T.tag)}${esc(G.name)}</span> 自带「${esc(G.name)}」流派 1 件</p>`; }
+            if (K === 'primary' && T.no && T.no.length) extra += `<p class="hg-note dim">不兼容模块：${T.no.map(n => esc((upgradePool.find(i => i.id === n) || { name: n }).name)).join('、')}</p>`;
+            tray += `<div class="hg-detail" style="--ac:${T.color}"><p>${esc(T.desc)}</p>${extra}<div class="specs">${specs}</div></div>`;
         }
         this.el.hgTray.innerHTML = tray;
         // 存档点
@@ -475,8 +486,9 @@ const UI = {
         const spr = sprites['ship_' + h.ship], sc = 3;
         const swap = pv.swap > 0 ? (pv.swap = Math.max(0, pv.swap - 0.06)) : 0;
         const cx = CW / 2, cy = CH * 0.6 + Math.sin(t * 0.05) * 4 + swap * 60;
-        // 主炮试射
-        if (t % Math.max(6, Math.round(ship.fireRate * 0.6)) === 0) {
+        // 主炮试射（V7 新主炮各有专属演示）
+        const custom = Armory.preview(g, h.loadout.primary, cx, cy - spr.height * sc / 2 + 30, t, pv, ship.color);
+        if (!custom && t % Math.max(6, Math.round(ship.fireRate * 0.6)) === 0) {
             const n = ship.shootSlots || 1;
             for (let k = 0; k < n; k++) pv.shots.push({ x: cx + (n > 1 ? (k ? 15 : -15) : 0), y: cy - spr.height * sc / 2 });
         }
@@ -496,7 +508,7 @@ const UI = {
             const side = i % 2 ? 1 : -1, rank = Math.floor(i / 2);
             const ux = cx + side * (70 + rank * 36), uy = cy + 22 + rank * 30 + Math.sin(t * 0.07 + i) * 5;
             const ds = u.type === 'sh3' ? null : sprites['drone_' + u.type];
-            const glow = { as1: sprites.glowGold, ds1: sprites.glowCyan, gt2: sprites.glowCyan, mr5: sprites.glowGreen, pnam: sprites.glowWhite, sh3: sprites.glowViolet }[u.type];
+            const glow = ARMS_GLOW(u.type);
             g.globalCompositeOperation = 'lighter'; g.globalAlpha = u.gi === selG ? 0.9 : 0.45;
             g.drawImage(glow, ux - 22, uy - 22, 44, 44);
             g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';

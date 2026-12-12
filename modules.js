@@ -181,7 +181,7 @@ TAG_ORDER.forEach(t => { const T = TAGS[t]; ICONS['tag_' + t] = { c: { '#': T.co
 WORKSHOP.data.modules = { draftEveryRest: 2, endlessDraftEvery: 100, draftSkipPT: 2.5, draftRerollPT: 2, shopTagBias: 0.25, interestRate: 0.08, shopPerkWeight: 0.5 };
 rebuildPools();
 
-const BLAST_TYPES = new Set(['aoe', 'missile', 'rocket', 'nuke', 'well', 'p2', 'blast', 'flak', 'cluster', 'orbital']);
+const BLAST_TYPES = new Set(['mine', 'aoe', 'missile', 'rocket', 'nuke', 'well', 'p2', 'blast', 'flak', 'cluster', 'orbital']);
 const SUB_TYPES = new Set(['rfa', 'zap', 'missile', 'rocket', 'rail', 'well', 'flak', 'cluster', 'orbital', 'blade', 'seeker']);
 
 const Mods = {
@@ -205,6 +205,9 @@ const Mods = {
         }
         const st = player.ship.tag;
         if (st && c[st] !== undefined) c[st]++;
+        // V7 新主炮各自带 1 件流派
+        const pt = player.loadout && PRIMARY_TYPES[player.loadout.primary];
+        if (pt && pt.tag && c[pt.tag] !== undefined) c[pt.tag]++;
         const old = this.tier;
         this.count = c; this.tier = {};
         for (const t of TAG_ORDER) {
@@ -249,7 +252,7 @@ const Mods = {
     },
     iframes() { return this.lv('p_afterimage') * 24; },
     blastR() { return 1 + this.lv('p_shrapnel') * 0.12 + (this.t('BLAST') >= 1 ? 0.15 : 0); },
-    extraJumps() { return this.lv('p_capacitor') + (this.t('SHOCK') >= 1 ? 1 : 0); },
+    extraJumps() { return this.lv('p_capacitor') + (this.t('SHOCK') >= 1 ? 1 : 0) + ((player && player.ship.arcJumps) || 0); },
     chargeBonus() { return this.t('OVER') >= 1 ? 0.15 : 0; },
     naturalCharge() { return 1 + this.lv('p_battery') * 0.25; },
     energyPickup() { return 1 + this.lv('p_battery') * 0.4; },
@@ -323,16 +326,17 @@ const Mods = {
         return a * m;
     },
     // 主炮子弹 / 激光命中（不含副武器与僚机）
-    onHit(e, dmg, crit, src) {
+    // kk：触发系数（多弹丸 / 持续伤害主炮按命中频率折算，使每秒触发次数与标准主炮相当）
+    onHit(e, dmg, crit, src, kk = 1) {
         if (!this.on()) return;
-        const k = src === 'laser' ? 0.3 : 1;
+        const k = (src === 'laser' ? 0.3 : 1) * kk;
         const ar = this.lv('p_arcround');
         if (ar && Math.random() < (0.04 + ar * 0.03) * k) this.arc(e, player.getStat('damage') * 1.2, 2);
         const np = this.lv('p_napalm');
         if (np && e.hp > 0) this.ignite(e, player.getStat('damage') * [0, 0.25, 0.4, 0.55][np]);
         if (crit) { const wp = this.lv('p_weakpoint'); if (wp) { e.vulnT = frameCount + 120; e.vulnAmt = 0.05 + wp * 0.05; } }
         const rc = this.lv('p_ricochet');
-        if (rc && src === 'bullet' && Math.random() < [0, 0.25, 0.4][rc]) this.ricochet(e, dmg * 0.6);
+        if (rc && src === 'bullet' && Math.random() < [0, 0.25, 0.4][rc] * kk) this.ricochet(e, dmg * 0.6);
     },
     // 致命节拍：每 N 发主炮子弹必定暴击
     lethal() {
@@ -359,14 +363,15 @@ const Mods = {
         e.burnT = 180 + (this.t('BURN') >= 1 ? 60 : 0);
     },
     // 电弧：src 为敌机（先击中它）或坐标点；沿途跳向最近的敌机
-    arc(src, dmg, jumps, depth = 0) {
+    // opt.crit：每次放电都按机体暴击判定（电弧炮）；opt.falloff：每跳伤害衰减；opt.quiet：不播放音效
+    arc(src, dmg, jumps, depth = 0, opt = {}) {
         if (!player) return;
         jumps += this.extraJumps();
         const isE = !!src.takeDamage, hit = new Set(), pts = [[src.x, src.y]];
         let cur = src, d = dmg;
         const prev = this.curDepth; this.curDepth = depth;
         const strike = e => {
-            const crit = this.lv('p_conductor') > 0 && Math.random() < player.critRate;
+            const crit = (opt.crit || this.lv('p_conductor') > 0) && Math.random() < player.critRate;
             hit.add(e);
             e.takeDamage(crit ? d * player.critDamage : d, true, crit, 'zap');
             if (this.t('SHOCK') >= 2) for (const b of enemyBullets) if (b.active && (b.x - e.x) ** 2 + (b.y - e.y) ** 2 < 576) b.hurt(99);
@@ -376,13 +381,13 @@ const Mods = {
             let nx = null, nd = 130 * 130;
             for (const e of enemies) { if (hit.has(e) || !onField(e)) continue; const q = (e.x - cur.x) ** 2 + (e.y - cur.y) ** 2; if (q < nd) { nd = q; nx = e; } }
             if (!nx) break;
-            if (isE || j > 0) d *= 0.8;
+            if (isE || j > 0) d *= opt.falloff || 0.8;
             pts.push([nx.x, nx.y]); strike(nx); cur = nx;
         }
         this.curDepth = prev;
         if (pts.length > 1) Arsenal.fx.push({ kind: 'bolt', pts, life: 9, max: 9 });
         else if (isE) Arsenal.fx.push({ kind: 'bolt', pts: [[src.x + rnd(-12, 12), src.y - 26], [src.x, src.y]], life: 7, max: 7 });
-        if (frameCount - this.st.arcSfx > 5) { this.st.arcSfx = frameCount; sfx('arc', { x: src.x }); }
+        if (!opt.quiet && frameCount - this.st.arcSfx > 5) { this.st.arcSfx = frameCount; sfx('arc', { x: src.x }); }
     },
     ricochet(e, dmg) {
         let tg = null, bd = 150 * 150;
