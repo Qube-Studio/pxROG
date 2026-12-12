@@ -2,7 +2,7 @@
 // 纯净数据库：系统级开关、难度/稀有度枚举、机体 / 僚机 / 副武器 / 科技树文本、商品静态文本与像素贴图矩阵
 // （数值与关卡逻辑由 mod_workshop.js 管理，可在「数据工坊」内热修改）
 
-const GAME_VERSION = 'V6.0';
+const GAME_VERSION = 'V7.0';
 
 // ── 玩家可调设置（会持久化到 localStorage） ──
 const DEFAULT_CONFIG = {

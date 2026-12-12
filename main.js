@@ -359,17 +359,18 @@ const Systems = {
         EventBus.on('BOSS_SPAWNED', d => {
             bossRef = d.boss; isBossSpawned = true;
             if (isAttract) return;
-            UI.bossWarning(d.name, d.boss.mk >= 2 ? 'DOMINATOR MK.II · REINFORCED' : (d.boss.tier > 1 ? `SCRAP DOMINATOR MK.${d.boss.tier}` : 'SCRAP DOMINATOR APPROACHING'));
+            UI.bossWarning(d.name, d.boss.sub);
             UI.el.bossName.textContent = d.name;
             sfx('warning');
             if (getCassette().mode !== 'rhythm') AudioSystem.playTrack('boss', { restart: true, fade: 1.6 });
             // 火力评估结果（Boss 按玩家火力加固装甲）
             const b = d.boss;
-            if (b.armorMul >= 1.15) pendingFX.push({ at: frameCount + 170, fn: () => { if (bossRef === b && b.active) showSystemMessage(`>> 主宰者扫描火力：装甲加固 +${Math.round((b.armorMul - 1) * 100)}%`, '#e4c2ff'); } });
+            if (b.armorMul >= 1.15) pendingFX.push({ at: frameCount + 170, fn: () => { if (bossRef === b && b.active) showSystemMessage(`>> ${b.short}扫描火力：装甲加固 +${Math.round((b.armorMul - 1) * 100)}%`, '#e4c2ff'); } });
         });
-        EventBus.on('BOSS_LOCK', () => showSystemMessage('>> 阶段线锁定：主宰者护盾展开', '#e4c2ff'));
+        EventBus.on('BOSS_LOCK', () => showSystemMessage(`>> 阶段线锁定：${bossRef ? bossRef.short : 'Boss'}护盾展开`, '#e4c2ff'));
         EventBus.on('BOSS_PHASE', d => {
-            const msg = { 2: ['>> 主宰者装甲破损：武装系统升级', '#b45cff'], 3: ['>> 警告：主宰者进入狂暴模式', '#ff2a55'], 4: ['>> 核心过载：主宰者最终阶段', '#ff2a55'] }[d.phase];
+            const nm = bossRef ? bossRef.short : 'Boss';
+            const msg = { 2: [`>> ${nm}装甲破损：武装系统升级`, '#b45cff'], 3: [`>> 警告：${nm}进入狂暴模式`, '#ff2a55'], 4: [`>> 核心过载：${nm}最终阶段`, '#ff2a55'] }[d.phase];
             if (msg) showSystemMessage(msg[0], msg[1]);
         });
         EventBus.on('BOSS_DEFEATED', d => {
@@ -382,7 +383,8 @@ const Systems = {
             createExplosion(b.x, b.y, '#ffffff', 70, 'big'); flashScreen('255,255,255', 0.8); hitStop(10); triggerShake(20, 30); sfx('explodeL');
             for (let i = 0; i < 8; i++) items.push(new Item(b.x + rnd(-40, 40), b.y + rnd(-30, 30), 'pt_core', 0.8 + b.tier * 0.4));
             items.push(new Item(b.x, b.y, 'hp', { isElite: true }));
-            UI.waveBanner({ name: '主宰者已击破', en: 'DOMINATOR DOWN', color: '#ffd23f', isToast: true, kicker: `BOSS MK.${b.tier}`, sub: '黑市已补货 · 护甲 +50' });
+            Bestiary.clearBoss();
+            UI.waveBanner({ name: `${b.short}已击破`, en: `${b.en} DOWN`, color: '#ffd23f', isToast: true, kicker: `BOSS MK.${b.tier}`, sub: '黑市已补货 · 护甲 +50' });
             player.addArmor(50);
             restockShop();
             Mods.onRest(); Draft.queue('boss', 150);
@@ -455,6 +457,7 @@ window.spawnEnemyByType = function (type, x, options = {}) {
         case 'TankSwarm': e = new Tank(x, y, false, true); break;
         case 'CrystalLocator': e = new CrystalLocator(x, y, speedOver); break;
         case 'MutantTurret': e = new MutantTurret(x, y, !!options.isAbyss); break;
+        default: e = Bestiary.make(type, x, y, options);
     }
     if (!e) return null;
     if (speedOver !== null && e.speed !== undefined) e.speed = speedOver;
@@ -505,6 +508,7 @@ function getPlayerPowerScore() {
     return isNaN(p) ? 0 : Math.max(0, p);
 }
 
+const ENDLESS_BOSSES = [1, 2, 3, 4];
 function updateEndlessDirector() {
     const cfg = getCassette().director, d = director, diff = DIFF_CONFIG[currentDifficulty];
     if (levelFrames % 60 === 0) {
@@ -520,9 +524,9 @@ function updateEndlessDirector() {
         d.score = 1 + Math.pow(gameTimeSeconds / 60, 1.5) * 0.4 + getPlayerPowerScore() * 0.04;
         if (!isBossSpawned && gameTimeSeconds >= d.nextBoss) {
             d.bossTier++;
-            const boss = new BossScrapDominator(width / 2, -70, d.bossTier, d.bossTier % 2 === 0 ? 2 : 1);
-            // 无尽模式 Boss 周期出现，成长已由火力评估覆盖：整体血量打折，MK.II 也不再额外加血
-            boss.hp *= ((WORKSHOP.data.boss || {}).endlessMul || 0.55) / (boss.mk >= 2 ? 1.35 : 1); boss.maxHp = boss.hp;
+            const boss = Bestiary.makeBoss(ENDLESS_BOSSES[(d.bossTier - 1) % ENDLESS_BOSSES.length], width / 2, -70, d.bossTier);
+            // 无尽模式 Boss 周期出现，成长已由火力评估覆盖：整体血量打折，各型号不再额外加血
+            boss.hp *= ((WORKSHOP.data.boss || {}).endlessMul || 0.55) / boss.mkMul; boss.maxHp = boss.hp;
             enemies.push(boss);
         }
         if (gameTimeSeconds > 0 && gameTimeSeconds % 60 === 0 && !isBossSpawned) { restockShop(); Mods.onRest(); showSystemMessage('>> 黑市已补货', '#ff2a55'); }
@@ -544,7 +548,7 @@ function updateEndlessDirector() {
         }
         return;
     }
-    let pool = ENEMY_TYPES.filter(t => gameTimeSeconds >= t.unlockTime && d.points >= t.weight);
+    let pool = ENEMY_TYPES.filter(t => gameTimeSeconds >= t.unlockTime && d.points >= t.weight && t.role !== 'child');
     if (currentDifficulty === 0) pool = pool.filter(t => !t.type.includes('Swarm') && !t.type.includes('Spec'));
     let purchases = 0;
     while (pool.length && purchases < cfg.maxPurchasesPerTick && d.points > 0) {
@@ -574,10 +578,12 @@ function spawnDirectorGroup(type) {
         case 'KamikazeSwarm': { let dir = Math.random() > 0.5 ? 1 : -1; if (bx + 160 * dir > width - 20 || bx + 160 * dir < 20) dir = -dir; for (let i = 0; i < 5; i++) S(type, bx + i * 40 * dir, { y: -40 - i * 45 }); break; }
         case 'ArcFlyerSwarm': { const l = Math.random() > 0.5; for (let i = 0; i < 3; i++) S(type, 0, { isLeft: l, progress: -0.15 * i, y: -20 }); break; }
         case 'TurretSwarm': S(type, bx - 35); S(type, bx + 35); break;
+        case 'Dart': S(type, bx - 14); S(type, bx + 14, { y: -54 }); break;
+        case 'DartSwarm': [[0, 0], [-24, -22], [24, -22], [-48, -44], [48, -44]].forEach(([dx, dy]) => S(type, clamp(bx + dx, 20, width - 20), { y: -40 + dy })); break;
         default: {
             const side = type.startsWith('Wanderer') ? (Math.random() < 0.15 ? (Math.random() < 0.5 ? 'left' : 'right') : null) : undefined;
             const e = S(type, x, side !== undefined ? { side } : {});
-            if (e && gameTimeSeconds > 90 && e.weight >= 3 && Math.random() < 0.04 && !type.includes('Swarm')) e.makeElite();
+            if (e && gameTimeSeconds > 90 && e.weight >= 3 && Math.random() < 0.04 && !type.includes('Swarm') && !e.noElite) e.makeElite();
         }
     }
 }
@@ -601,6 +607,7 @@ const Attract = {
     ],
     start() {
         isAttract = true; currentDifficulty = currentDifficulty || 0;
+        Background.theme(null);
         resetWorld();
         levelOverrides = {};
         this.t = 0; this.build = 0; this.applyBuild();
@@ -818,12 +825,14 @@ function activateSkill() {
 
 // ═════════════════════ 背景：星空 / 星云 / 霓虹网格 ═════════════════════
 const Background = {
-    stars: [], rocks: [], nebula: null, vignette: null, scroll: 0, NH: 1000,
+    stars: [], rocks: [], nebula: null, vignette: null, scroll: 0, NH: 1000, blobs: null,
+    // 区域主题：磁带可带 nebula 色块，切换时重建星云
+    theme(blobs) { blobs = blobs || null; if (this.blobs !== blobs) { this.blobs = blobs; this.build(); } },
     build() {
         // 像素化星云：低分辨率绘制后放大
         const nw = 100, nh = 250, c = document.createElement('canvas'); c.width = nw; c.height = nh;
         const g = c.getContext('2d');
-        const blobs = [[20, 40, 34, '180,92,255', 0.18], [80, 110, 40, '0,145,199', 0.16], [30, 170, 30, '255,42,85', 0.08], [70, 220, 36, '106,34,201', 0.16], [55, 10, 26, '0,229,255', 0.08]];
+        const blobs = this.blobs || [[20, 40, 34, '180,92,255', 0.18], [80, 110, 40, '0,145,199', 0.16], [30, 170, 30, '255,42,85', 0.08], [70, 220, 36, '106,34,201', 0.16], [55, 10, 26, '0,229,255', 0.08]];
         for (const [x, y, r, col, a] of blobs) for (const dy of [-nh, 0, nh]) {
             const grd = g.createRadialGradient(x, y + dy, 0, x, y + dy, r);
             grd.addColorStop(0, `rgba(${col},${a})`); grd.addColorStop(1, `rgba(${col},0)`);
@@ -989,6 +998,7 @@ function updateWorld(active) {
     for (const it of items) it.update();
     for (const p of particles) p.update();
     for (const f of effects) f.update();
+    Bestiary.update();
     for (const t of floatingTexts) t.update();
     if (pendingFX.length) { const now = frameCount; pendingFX = pendingFX.filter(p => { if (now >= p.at) { p.fn(); return false; } return true; }); }
     collide();
@@ -1009,7 +1019,7 @@ function collide() {
     for (const b of bullets) {
         if (!b.active) continue;
         for (const e of enemies) {
-            if (!e.active || e.hp <= 0 || b.hitEnemies.has(e)) continue;
+            if (!e.active || e.hp <= 0 || e.intangible || b.hitEnemies.has(e)) continue;
             const hw = e.w * e.scale / 2 + b.w / 2, hh = e.h * e.scale / 2 + b.h / 2;
             if (Math.abs(b.x - e.x) > hw || Math.abs(b.y - e.y) > hh) continue;
             const crit = b.forceCrit || Math.random() < b.critRate;
@@ -1100,8 +1110,9 @@ function render() {
     for (const it of items) it.draw(g);
     const showArms = player && endingState !== 'playerDead' && (player.hp > 0 || player.demo) && gameState !== 'RESULTS';
     if (showArms) Arsenal.drawUnder(g);
+    Bestiary.drawUnder(g);
     for (const e of enemies) e.draw(g);
-    Mods.drawStatus(g); Armory.drawStatus(g);
+    Mods.drawStatus(g); Armory.drawStatus(g); Bestiary.drawOver(g);
     g.globalCompositeOperation = 'lighter';
     for (const b of bullets) b.drawGlow(g);
     g.globalCompositeOperation = 'source-over';
@@ -1145,7 +1156,7 @@ function currentWaveInfo() {
     if (cas.mode === 'campaign') {
         const st = cas.state, wave = cas.timeline[st.currentWave] || cas.timeline[cas.timeline.length - 1];
         const info = waveInfo(cas, Math.min(st.currentWave, cas.timeline.length - 1));
-        const meta = WORKSHOP.waveNames[wave.type] || { name: wave.type, color: '#ffffff' };
+        const meta = (wave.type === 'p8_boss' && cas.bossWave) || WORKSHOP.waveNames[wave.type] || { name: wave.type, color: '#ffffff' };
         const dur = wave.duration || (wave.exitConditions ? (wave.exitConditions.rules.find(r => r.type === 'time_limit') || {}).value : 0) || 1;
         const idx = info.isRest ? 'REST' : (info.isBoss ? 'BOSS' : `WAVE ${pad2(info.index)}/${pad2(info.total)}`);
         return { idx, name: meta.name, color: meta.color, prog: info.isBoss ? 1 : st.waveTimer / dur, rest: info.isRest, panelLabel: 'WAVE', panel: info.isBoss ? 'BOSS' : `${pad2(info.index)}/${pad2(info.total)}` };
@@ -1167,7 +1178,7 @@ function resetWorld() {
     endingState = 'none'; endingTimer = 0; shakeTimer = 0; hitStopFrames = 0; flashAlpha = 0; damageVignette = 0;
     isBossSpawned = false; bossRef = null; specialKamikazeMisses = 0; levelHpMultiplier = 1;
     shopInflation = 0; currentShopItems = []; taggedItemId = null;
-    Mods.reset(); Draft.pending = 0; Draft.at = 0;
+    Mods.reset(); Bestiary.reset(); Draft.pending = 0; Draft.at = 0;
     stats = newStats(); uiOffsets = newOffsets(); director = null; rhythm = null; sectionName = null;
     wasSkillFull = false;
 }
@@ -1251,6 +1262,7 @@ function startGame(levelId, opts) {
     resetWorld();
     const cas = getCassette(), ck = opts.checkpoint || null;
     if (ck) currentDifficulty = ck.diff;
+    Background.theme(cas.nebula);
     levelOverrides = cas.overrides || {};
     const rhythmMode = cas.mode === 'rhythm';
     const shipId = rhythmMode ? 'rt1' : (ck ? ck.ship : (SHIPS[opts.ship] ? opts.ship : 'rt1'));
@@ -1466,7 +1478,7 @@ function resetWorkshop() {
 // ═════════════════════ 调试沙盒热键 ═════════════════════
 function debugKey(c) {
     // G 召唤 Boss · N 算力 +10 · X 清屏（避开 B/K 等战斗按键）
-    if (c === 'KeyG' && !isBossSpawned) { director.bossTier++; enemies.push(new BossScrapDominator(width / 2, -70, director.bossTier)); }
+    if (c === 'KeyG' && !isBossSpawned) { director.bossTier++; enemies.push(Bestiary.makeBoss(ENDLESS_BOSSES[(director.bossTier - 1) % ENDLESS_BOSSES.length], width / 2, -70, director.bossTier)); }
     else if (c === 'KeyN') { player.pt += 10; EventBus.emit('PT_GAINED', { amount: 10, big: true }); }
     else if (c === 'KeyX') { for (const e of enemies) if (e.active && !e.isBoss) e.die(true); }
 }

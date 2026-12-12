@@ -186,7 +186,8 @@ body.wide #stage { box-shadow: 0 0 0 2px #1b1e3a, 0 0 0 5px #07081200, 0 0 48px 
 .diff-desc { min-height: 34px; text-align: center; color: var(--y); padding: 0 6px; }
 .diff-desc.abyss { color: var(--r-hi); }
 
-.modes { display: flex; flex-direction: column; gap: 10px; padding: 0 2px; }
+.modes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; padding: 0 2px; }
+.mode-card.wide { grid-column: 1 / -1; }
 .mode-card {
     --acc: var(--c);
     position: relative; display: grid; grid-template-columns: 44px 1fr auto; align-items: center; gap: 12px;
@@ -194,9 +195,19 @@ body.wide #stage { box-shadow: 0 0 0 2px #1b1e3a, 0 0 0 5px #07081200, 0 0 48px 
     transition: transform 0.08s, background 0.08s;
 }
 .mode-card::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--acc); }
-.mode-card.neon { --acc: var(--m); }
 .mode-card.endless { --acc: var(--v); }
 .mode-card.deep { --acc: var(--o); }
+.mode-card.forge { --acc: var(--r); }
+.mode-card.silent { --acc: var(--n5); }
+.mode-card.neon { --acc: var(--m); }
+/* 战役卡：两列紧凑排布 —— 编号 / 名称 / 副标题 / 最佳成绩 */
+.mode-card.camp { grid-template-columns: 22px minmax(0, 1fr); grid-template-rows: auto auto; align-content: center; gap: 6px 8px; height: 66px; padding: 0 8px 0 12px; }
+.mode-card.camp .mc-no { grid-row: 1 / 3; align-self: start; font-size: 10px; padding-top: 3px; text-align: left; }
+.mode-card.camp .mc-body { gap: 3px; }
+.mode-card.camp .mc-body b { font-size: 12px; }
+.mode-card.camp .mc-body small { font-size: 10px; }
+.mode-card.camp .mc-best { grid-column: 2; flex-direction: row; align-items: baseline; justify-content: flex-start; gap: 6px; }
+.mode-card.camp .mc-ckpt { position: absolute; top: 6px; right: 6px; font-size: 10px; }
 .mc-ckpt { font-style: normal; font-size: 12px; line-height: 1; padding: 2px 4px; color: var(--ink); background: var(--g); }
 .mode-card:hover, .mode-card:focus-visible, .mode-card.focus { --pb: var(--acc); background: rgba(27, 30, 58, 0.95); transform: translateX(3px); outline: none; }
 .mode-card:active { transform: translateX(3px) translateY(2px); }

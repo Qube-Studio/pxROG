@@ -542,7 +542,10 @@ class BaseEnemy {
             ctx.drawImage(this.isHealer ? sprites.glowGreen : sprites.glowCyan, this.x - w * 0.8, this.y - h * 0.8, w * 1.6, h * 1.6);
             ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
         }
-        ctx.drawImage(this.flash > 0 ? flashOf(this.sprite) : this.sprite, this.x - w / 2, this.y - h / 2, w, h);
+        // 受击闪白：小型敌机整体闪白；大型目标持续挨打时只叠半透明白光，保留原画细节
+        const bigFlash = this.flash > 0 && w >= 44;
+        ctx.drawImage(this.flash > 0 && !bigFlash ? flashOf(this.sprite) : this.sprite, this.x - w / 2, this.y - h / 2, w, h);
+        if (bigFlash) { const a0 = ctx.globalAlpha; ctx.globalAlpha = a0 * 0.42; ctx.drawImage(flashOf(this.sprite), this.x - w / 2, this.y - h / 2, w, h); ctx.globalAlpha = a0; }
         if (this.isElite || (this.maxHp > 150 && this.hp < this.maxHp && !this.isBoss)) {
             const pct = clamp(this.hp / this.maxHp, 0, 1);
             ctx.fillStyle = 'rgba(5,6,15,0.8)'; ctx.fillRect(this.x - w / 2, this.y - h / 2 - 6, w, 3);
@@ -840,10 +843,16 @@ class BossScrapDominator extends BaseEnemy {
         const mk2 = mk >= 2;
         super(x, y, mk2 ? sprites.boss_mk2 : sprites.boss_scrap, 1, 100, '#b45cff');
         const d = DIFF_CONFIG[currentDifficulty], B = WORKSHOP.data.boss || {};
+        // 派生 Boss（熔炉巨像 / 织网女王）通过 variant() 覆盖外观与血量倍率
+        const v = this.variant ? this.variant(tier, mk) : null;
+        if (v) { this.sprite = v.sprite; this.w = v.sprite.width; this.h = v.sprite.height; this.particleColor = v.particle || this.particleColor; }
+        this.mkMul = v ? v.hpMul : (mk2 ? 1.35 : 1);
+        this.phase2Sprite = v ? v.phase2 : (mk2 ? sprites.boss_mk2_phase2 : sprites.boss_scrap_phase2);
+        this.pal = v && v.pal ? v.pal : { node: ['glowViolet', 'glowRed'], core: [mk2 ? 'glowGold' : 'glowCyan', 'glowRed'], dot: ['#b45cff', '#ff2a55'], n: 6 };
         // 火力评估：按本局火力相对出击时的倍率加固装甲（亚线性，升级依然更快击破）
         this.fpRatio = !isAttract && player && typeof firepowerRatio === 'function' ? firepowerRatio() : 1;
         this.armorMul = Math.pow(clamp(this.fpRatio, 1, B.scaleCap || 40), B.scaleExp ?? 0.75);
-        this.hp = d.bossHp * (1 + (tier - 1) * (B.tierStep ?? 0.15)) * (mk2 ? 1.35 : 1) * this.armorMul; this.maxHp = this.hp;
+        this.hp = d.bossHp * (1 + (tier - 1) * (B.tierStep ?? 0.15)) * this.mkMul * this.armorMul; this.maxHp = this.hp;
         this.typeKey = 'Boss'; this.tier = tier; this.mk = mk;
         // 锁血：每道阶段线都必须经过完整的转阶段演出，溢出伤害作废
         this.gates = (B.gates || [0.75, 0.5, 0.25]).slice(0, 3); this.locked = false; this.pendingPhase = 0; this.rain = null;
@@ -853,20 +862,25 @@ class BossScrapDominator extends BaseEnemy {
         this.attackCount = 0; this.spinAngle = 0; this.hoverT = 0;
         this.immune = 0; this.dashVX = 0; this.dashVY = 0; this.aimX = x; this.aimY = height;
         this.rushPass = 0; this.lastAttack = '';
-        this.cdScale = [1, 0.85, 0.65, 0.55][currentDifficulty] * (mk2 ? 0.9 : 1);
-        this.name = mk2 ? '主宰者 MK.II' : (tier > 1 ? `废铁主宰者 MK.${tier}` : '废铁主宰者');
+        this.cdScale = [1, 0.85, 0.65, 0.55][currentDifficulty] * (v ? (v.cdMul || 1) : (mk2 ? 0.9 : 1));
+        this.name = v ? v.name : (mk2 ? '主宰者 MK.II' : (tier > 1 ? `废铁主宰者 MK.${tier}` : '废铁主宰者'));
+        this.sub = v ? v.sub : (mk2 ? 'DOMINATOR MK.II · REINFORCED' : (tier > 1 ? `SCRAP DOMINATOR MK.${tier}` : 'SCRAP DOMINATOR APPROACHING'));
+        this.short = v ? v.short : '主宰者'; this.en = v ? v.en : 'DOMINATOR';
+        this.alpha = 1; this.noContact = false;
         EventBus.emit('BOSS_SPAWNED', { boss: this, name: this.name });
     }
     get red() { return this.phase >= 3; }
     // 各阶段的招式权重
-    pickAttack() {
-        const tables = {
+    attackTable(phase) {
+        return {
             1: [['SPAWN', 0.22], ['RING', 0.28], ['AIMED', 0.22], ['LASER', 0.18], ['CHARGE', 0.10]],
             2: [['SPAWN', 0.12], ['RING', 0.20], ['SPIRAL', 0.22], ['LASER', 0.16], ['CHARGE', 0.12], ['TURRETS', 0.08], ['AIMED', 0.10]],
             3: [['SPAWN', 0.14], ['RING', 0.18], ['SPIRAL', 0.18], ['RUSH', 0.16], ['CHARGE', 0.14], ['LASER', 0.10], ['AIMED', 0.10]],
             4: [['RAIN', 0.22], ['SPIRAL', 0.18], ['RUSH', 0.14], ['CHARGE', 0.14], ['LASER', 0.12], ['RING', 0.10], ['AIMED', 0.10]]
-        };
-        const tbl = tables[Math.min(4, this.phase)];
+        }[Math.min(4, phase)];
+    }
+    pickAttack() {
+        const tbl = this.attackTable(this.phase);
         let pick = tbl[0][0];
         for (let tries = 0; tries < 3; tries++) {
             let r = Math.random(), acc = 0;
@@ -874,6 +888,9 @@ class BossScrapDominator extends BaseEnemy {
             if (pick !== this.lastAttack) break;
         }
         this.lastAttack = pick; this.attackCount++;
+        this.startAttack(pick);
+    }
+    startAttack(pick) {
         switch (pick) {
             case 'SPAWN': this.state = 'ATTACK_SPAWN'; this.timer = 45; break;
             case 'RING': this.state = 'ATTACK_RING'; this.timer = 75; break;
@@ -926,9 +943,9 @@ class BossScrapDominator extends BaseEnemy {
     }
     enterPhase(n) {
         this.phase = n;
-        if (n >= 3) this.sprite = this.mk >= 2 ? sprites.boss_mk2_phase2 : sprites.boss_scrap_phase2;
+        if (n >= 3 && this.phase2Sprite) this.sprite = this.phase2Sprite;
         triggerShake(18, 30); hitStop(8); flashScreen(n >= 3 ? '255,42,85' : '180,92,255', 0.55);
-        createExplosion(this.x, this.y, n >= 3 ? '#ff2a55' : '#b45cff', 44, 'big');
+        createExplosion(this.x, this.y, n >= 3 ? '#ff2a55' : this.pal.dot[0], 44, 'big');
         // 阶段掉落：2 能量 + 1 修复
         for (let i = 0; i < 2; i++) items.push(new Item(this.x + (i ? 24 : -24), this.y + 20, 'energy', 20));
         items.push(new Item(this.x, this.y + 30, 'hp', { isElite: false }));
@@ -995,9 +1012,9 @@ class BossScrapDominator extends BaseEnemy {
             } else if (this.timer === this.shiftAt) this.enterPhase(this.pendingPhase);
             if (this.timer <= 0) {
                 this.locked = false; this.pendingPhase = 0; this.targetX = width / 2;
-                if (this.afterShift === 'SPIRAL' && !noFire) { this.state = 'ATTACK_SPIRAL'; this.timer = 150; this.lastAttack = 'SPIRAL'; }
+                const after = this.afterShift; this.afterShift = null;
+                if (after && !noFire) { this.startAttack(after); this.lastAttack = after; }
                 else { this.state = 'HOVER'; this.timer = 30; }
-                this.afterShift = null;
             }
         } else if (this.state === 'ENTER') {
             this.y += 1.1;
@@ -1110,9 +1127,9 @@ class BossScrapDominator extends BaseEnemy {
                 this.dashVX *= -1; this.rushPass++;
                 if (this.rushPass >= 2) { this.rest(80); this.targetX = width / 2; }
             }
-        }
+        } else if (this.updateVariant) this.updateVariant(tg, noFire);
         // 冲锋结束回收时装甲闭合、不造成撞击伤害（避免冲锋后的连续判定）
-        if (player && !player.demo && this.state !== 'CHARGE_RETURN') this.checkPlayerCollision(false, this.state === 'CHARGE_DASH' ? 34 : 40);
+        if (player && !player.demo && this.state !== 'CHARGE_RETURN' && !this.noContact) this.checkPlayerCollision(false, this.state === 'CHARGE_DASH' ? 34 : 40);
     }
     onBossDefeated() { EventBus.emit('BOSS_DEFEATED', { boss: this }); }
     draw(ctx) {
@@ -1130,17 +1147,18 @@ class BossScrapDominator extends BaseEnemy {
             }
         }
         // 轨道浮游节点
-        const n = 6, R = 58;
+        const P = this.pal, ci = red ? 1 : 0, n = P.n || 6, R = 58, A = this.alpha ?? 1;
         ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = A;
         for (let i = 0; i < n; i++) {
             const a = this.spinAngle + TAU / n * i;
             const px = this.x + Math.cos(a) * R, py = this.y + Math.sin(a) * R * 0.45;
-            ctx.drawImage(red ? sprites.glowRed : sprites.glowViolet, px - 7, py - 7, 14, 14);
+            ctx.drawImage(sprites[P.node[ci]] || sprites.glowViolet, px - 7, py - 7, 14, 14);
         }
         const pulse = (this.phase === 4 ? 0.7 : 0.5) + Math.sin(this.age * (this.phase === 4 ? 0.25 : 0.12)) * 0.25;
-        ctx.globalAlpha = pulse;
-        ctx.drawImage(red ? sprites.glowRed : (this.mk >= 2 ? sprites.glowGold : sprites.glowCyan), this.x - 40, this.y - 46, 80, 80);
-        if (this.immune > 0) { ctx.globalAlpha = 0.35 + (this.immune % 8 < 4 ? 0.25 : 0); ctx.drawImage(sprites.glowWhite, this.x - 60, this.y - 60, 120, 120); }
+        ctx.globalAlpha = pulse * A;
+        ctx.drawImage(sprites[P.core[ci]] || sprites.glowCyan, this.x - 40, this.y - 46, 80, 80);
+        if (this.immune > 0 && A >= 1) { ctx.globalAlpha = 0.35 + (this.immune % 8 < 4 ? 0.25 : 0); ctx.drawImage(sprites.glowWhite, this.x - 60, this.y - 60, 120, 120); }
         ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
         // 冲锋预警通道
         if (this.state === 'CHARGE_WARN' && endingState === 'none') {
@@ -1153,14 +1171,17 @@ class BossScrapDominator extends BaseEnemy {
             ctx.restore();
         }
         const shake = this.state === 'CHARGE_WARN' ? (Math.random() - 0.5) * 3 : 0;
-        ctx.drawImage(this.flash > 0 ? flashOf(this.sprite) : this.sprite, this.x - this.w / 2 + shake, this.y - this.h / 2 + 6);
+        ctx.globalAlpha = A;
+        ctx.drawImage(this.sprite, this.x - this.w / 2 + shake, this.y - this.h / 2 + 6);
+        if (this.flash > 0) { ctx.globalAlpha = A * 0.4; ctx.drawImage(flashOf(this.sprite), this.x - this.w / 2 + shake, this.y - this.h / 2 + 6); ctx.globalAlpha = A; }
         for (let i = 0; i < n; i++) {
             const a = this.spinAngle + TAU / n * i;
             if (Math.sin(a) < 0) continue;
             const px = this.x + Math.cos(a) * R, py = this.y + Math.sin(a) * R * 0.45;
-            ctx.fillStyle = red ? '#ff2a55' : '#b45cff'; ctx.fillRect(px - 3, py - 3, 6, 6);
+            ctx.fillStyle = P.dot[ci]; ctx.fillRect(px - 3, py - 3, 6, 6);
             ctx.fillStyle = '#ffffff'; ctx.fillRect(px - 1, py - 2, 2, 2);
         }
+        ctx.globalAlpha = 1;
         // 锁血护盾：像素点阵椭圆 + 蓄能核心
         if (this.locked && endingState === 'none') {
             const t = this.age, R1 = 64 + Math.sin(t * 0.2) * 2, hot = this.pendingPhase >= 3;
@@ -1197,6 +1218,7 @@ class BossScrapDominator extends BaseEnemy {
                 ctx.globalCompositeOperation = 'source-over';
             }
         }
+        if (this.drawVariant) this.drawVariant(ctx);
     }
 }
 

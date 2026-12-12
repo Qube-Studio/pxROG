@@ -131,7 +131,23 @@ window.WORKSHOP = {
         "p_fragment_rain":    { name: "碎片雨",       en: "FRAGMENT RAIN",    color: "#9fb3c8" },
         "p_rainbow_cross":    { name: "虹桥交叉",     en: "RAINBOW CROSS",    color: "#34b8ff" },
         "p_phantom_assassin": { name: "幻影刺客",     en: "PHANTOM ASSASSIN", color: "#e040fb" },
-        "p_meat_grinder":     { name: "绞肉机",       en: "MEAT GRINDER",     color: "#ff2a55" }
+        "p_meat_grinder":     { name: "绞肉机",       en: "MEAT GRINDER",     color: "#ff2a55" },
+        // —— 区域 3 · 熔炉带 ——
+        "s3_ember_fall":      { name: "开幕 · 余烬坠落", en: "EMBERFALL",      color: "#ff9a3c" },
+        "s3_fission":         { name: "裂变囊",       en: "FISSION PODS",     color: "#ffb36b" },
+        "s3_minefield":       { name: "雷区",         en: "MINEFIELD",        color: "#ff9a3c" },
+        "s3_bomber_run":      { name: "轰炸航线",     en: "BOMBER RUN",       color: "#ff2a55" },
+        "s3_shield_wall":     { name: "护盾墙",       en: "SHIELD WALL",      color: "#6fb7ff" },
+        "s3_crucible":        { name: "坩埚",         en: "CRUCIBLE",         color: "#ff9a3c" },
+        "s3_carrier":         { name: "母舰压境",     en: "CARRIER",          color: "#ffd23f" },
+        // —— 区域 4 · 静默星域 ——
+        "s4_drift":           { name: "开幕 · 静默漂流", en: "SILENT DRIFT",   color: "#c3b4ff" },
+        "s4_dart_swarm":      { name: "飞镖群",       en: "DART SWARM",       color: "#00e5ff" },
+        "s4_snipers":         { name: "狙击线",       en: "SNIPER LINE",      color: "#ff3df0" },
+        "s4_wraiths":         { name: "幽灵闪现",     en: "WRAITH BLINK",     color: "#e4e8ff" },
+        "s4_medics":          { name: "医疗队",       en: "FIELD MEDICS",     color: "#2de0c8" },
+        "s4_web":             { name: "蛛网阵",       en: "THE WEB",          color: "#ff3df0" },
+        "s4_carrier_twin":    { name: "双子母舰",     en: "TWIN CARRIERS",    color: "#ffd23f" }
     },
 
     // 【核心黑科技】波次导演：sec = 本波已进行秒数, frame = 全局帧, diff = 难度, w = 场地宽
@@ -235,7 +251,7 @@ window.WORKSHOP = {
                 isBossSpawned = true;
                 enemies = enemies.filter(e => e.isSpecial || e.isBoss);
                 const mk = (getCassette() && getCassette().bossMk) || 1;
-                enemies.push(new BossScrapDominator(w / 2, -60, 1, mk));
+                enemies.push(Bestiary.makeBoss(mk, w / 2, -60, 1));
                 if (typeof EventBus !== 'undefined') EventBus.emit('UI_UPDATE_REQUESTED', {});
             }
         },
@@ -417,6 +433,7 @@ window.WORKSHOP = {
         'sector2': {
             name: "区域 2 · 深邃裂隙", short: "深邃裂隙", mode: 'campaign', track: 'bgm',
             shopItems: 'ALL', bossMk: 2, levelHpBoost: 0.15,
+            bossWave: { name: "主宰者 MK.II", en: "DOMINATOR MK.II", color: "#ff2a55" },
             state: { currentWave: 0, waveTimer: 0 },
             timeline: [
                 // Act 1：资源建设
@@ -445,6 +462,72 @@ window.WORKSHOP = {
                 { type: "p_meat_grinder",     duration: 25 },
                 { type: "p0_rest",            duration: 12 },
                 { type: "p8_boss",            duration: 9999 }
+            ],
+            script: function (sec, frame) { campaignScript(this, frame); }
+        },
+
+        'sector3': {
+            name: "区域 3 · 熔炉带", short: "熔炉带", mode: 'campaign', track: 'bgm',
+            shopItems: 'ALL', bossMk: 3, levelHpBoost: 0.2,
+            bossWave: { name: "熔炉巨像", en: "FORGE COLOSSUS", color: "#ff9a3c" },
+            nebula: [[20, 40, 34, '255,122,40', 0.16], [80, 110, 40, '176,18,58', 0.14], [30, 170, 30, '255,210,63', 0.07], [70, 220, 36, '122,37,0', 0.18], [55, 10, 26, '255,154,60', 0.08]],
+            state: { currentWave: 0, waveTimer: 0 },
+            timeline: [
+                // Act 1：余烬中起步
+                { type: "s3_ember_fall",  duration: 25 },
+                { type: "p0_rest",        duration: 10 },
+                { type: "s3_fission",     duration: 22 },
+                { type: "p0_rest",        duration: 10 },
+                { type: "p5_supply",      duration: 16 },
+                { type: "p0_rest",        duration: 10 },
+                // Act 2：雷区与轰炸
+                { type: "s3_minefield",   duration: 22 },
+                { type: "p0_rest",        duration: 10 },
+                { type: "s3_bomber_run",  duration: 24 },
+                { type: "p0_rest",        duration: 10 },
+                { type: "s3_shield_wall", duration: 24 },
+                { type: "p0_rest",        duration: 12 },
+                // Act 3：坩埚
+                { type: "p5_supply",      duration: 15 },
+                { type: "p0_rest",        duration: 10 },
+                { type: "s3_crucible",    duration: 25 },
+                { type: "p0_rest",        duration: 10 },
+                { type: "s3_carrier",     duration: 30 },
+                { type: "p0_rest",        duration: 12 },
+                { type: "p8_boss",        duration: 9999 }
+            ],
+            script: function (sec, frame) { campaignScript(this, frame); }
+        },
+
+        'sector4': {
+            name: "区域 4 · 静默星域", short: "静默星域", mode: 'campaign', track: 'bgm',
+            shopItems: 'ALL', bossMk: 4, levelHpBoost: 0.25,
+            bossWave: { name: "织网女王", en: "WEAVER QUEEN", color: "#ff3df0" },
+            nebula: [[20, 40, 34, '255,61,240', 0.12], [80, 110, 40, '0,145,199', 0.14], [30, 170, 30, '180,92,255', 0.1], [70, 220, 36, '46,11,90', 0.2], [55, 10, 26, '168,247,255', 0.06]],
+            state: { currentWave: 0, waveTimer: 0 },
+            timeline: [
+                // Act 1：静默中的猎手
+                { type: "s4_drift",        duration: 25 },
+                { type: "p0_rest",         duration: 10 },
+                { type: "s4_dart_swarm",   duration: 22 },
+                { type: "p0_rest",         duration: 10 },
+                { type: "s2_supply",       duration: 18 },
+                { type: "p0_rest",         duration: 10 },
+                // Act 2：看不见的敌人
+                { type: "s4_snipers",      duration: 24 },
+                { type: "p0_rest",         duration: 10 },
+                { type: "s4_wraiths",      duration: 24 },
+                { type: "p0_rest",         duration: 10 },
+                { type: "s4_medics",       duration: 24 },
+                { type: "p0_rest",         duration: 12 },
+                // Act 3：织网
+                { type: "s2_supply",       duration: 18 },
+                { type: "p0_rest",         duration: 10 },
+                { type: "s4_web",          duration: 25 },
+                { type: "p0_rest",         duration: 10 },
+                { type: "s4_carrier_twin", duration: 30 },
+                { type: "p0_rest",         duration: 12 },
+                { type: "p8_boss",         duration: 9999 }
             ],
             script: function (sec, frame) { campaignScript(this, frame); }
         },
@@ -651,7 +734,7 @@ function waveInfo(cassette, idx) {
 //   1) 提前清场：本波已出怪且 3 秒没有新怪，场上清空即进入下一波；
 //   2) 计时结束：停止出怪，等待残敌清空（超过 30 秒强制推进，防止卡关）。
 // 开场流星 / 补给方阵 / 休整期 / Boss 不允许提前结束。
-const NON_EARLY_EXIT = ['p0_rest', 'p0_starfall', 's2_starfall', 'p5_supply', 's2_supply', 'p8_boss'];
+const NON_EARLY_EXIT = ['p0_rest', 'p0_starfall', 's2_starfall', 's3_ember_fall', 's4_drift', 'p5_supply', 's2_supply', 'p8_boss'];
 function campaignScript(cas, frame) {
     const st = cas.state, wave = cas.timeline[st.currentWave];
     if (!wave) return;
@@ -660,7 +743,7 @@ function campaignScript(cas, frame) {
     // —— 首帧：广播波次开始 ——
     if (!st.announced) {
         st.announced = true;
-        const meta = WORKSHOP.waveNames[wave.type] || { name: `未知波次: ${wave.type}`, color: '#ffffff' };
+        const meta = (wave.type === 'p8_boss' && cas.bossWave) || WORKSHOP.waveNames[wave.type] || { name: `未知波次: ${wave.type}`, color: '#ffffff' };
         EventBus.emit('WAVE_STARTED', { ...meta, ...waveInfo(cas, st.currentWave), type: wave.type, duration: wave.duration });
     }
 
@@ -744,4 +827,134 @@ WORKSHOP.patterns.p_meat_grinder = function (sec, frame, diff, w) {
     if (frame % (diff >= 2 ? 22 : 26) === 0) spawn(Math.random() < 0.6 ? 'Locator' : lType, rnd(40, w - 40), { speedOverride: 1.0 + diff * 0.15 });
     if (sec >= 5 && frame % 600 === 0) spawn(diff >= 3 ? 'TankSwarm' : 'Tank', w / 2, { speedOverride: 0.65 });
     if (sec === 13 && frame % 60 === 0) spawn('Formation_Ambush', w / 2);
+};
+
+// ═══════════ 区域 3 · 熔炉带 ═══════════
+// 流星（开局发育）：与开幕波相同的补给流星，混入裂变囊
+function meteorShower(sec, frame, diff, w, extra) {
+    const dens = sec < 7 ? 0.018 : (sec < 15 ? 0.04 : 0.055);
+    if (Math.random() < dens) {
+        const r = Math.random();
+        spawn('Locator', rnd(30, w - 30), { speedOverride: 3.0 + diff * 0.35 + Math.random() * 1.2, hpMod: 0.5, forceHeal: r < 0.16, forceBattery: r >= 0.16 && r < 0.36 });
+    }
+    if (frame % 100 === 0) {
+        const cx = rnd(60, w - 60), cnt = sec < 8 ? 2 : (diff >= 2 ? 4 : 3), spd = sec < 12 ? 1.9 + diff * 0.25 : 2.8 + diff * 0.4;
+        for (let i = 0; i < cnt; i++) {
+            const r2 = Math.random();
+            spawn('Locator', cx + rnd(-10, 10), { speedOverride: spd, hpMod: 0.5, y: -50 + rnd(-10, 10), forceHeal: r2 < 0.15, forceBattery: r2 >= 0.15 && r2 < 0.3 });
+        }
+    }
+    if (sec > 8 && frame % 180 === 0 && Math.random() < 0.22) spawn('CrystalLocator', rnd(30, w - 30), { speedOverride: 1.0 + Math.random() * 0.8 });
+    if (extra) extra();
+}
+WORKSHOP.patterns.s3_ember_fall = function (sec, frame, diff, w) {
+    meteorShower(sec, frame, diff, w, () => { if (sec >= 6 && frame % 150 === 0) spawn(diff >= 3 ? 'FissionSwarm' : 'Fission', rnd(50, w - 50), { speedOverride: 1.1 }); });
+};
+// 裂变囊：成对下压，击毁后碎片四散——穿透 / 范围武器的舞台
+WORKSHOP.patterns.s3_fission = function (sec, frame, diff, w) {
+    if (sec >= 20) return;
+    const ft = diff >= 3 ? 'FissionSwarm' : 'Fission';
+    if (frame % 110 === 0) { const off = rnd(40, 90); spawn(ft, w / 2 - off - 30, { speedOverride: 1.0 }); spawn(ft, w / 2 + off + 30, { speedOverride: 1.0 }); }
+    if (sec >= 4 && frame % 60 === 0) spawn('Locator', rnd(30, w - 30), { speedOverride: 1.5 });
+    if (sec >= 10 && frame % 200 === 0) spawn(diff >= 2 ? 'WandererHigh' : 'WandererLow', rnd(60, w - 60), { side: null });
+};
+// 雷区：布雷机横穿留下延时雷，杂兵从雷间穿过——击毁地雷即可拆除
+WORKSHOP.patterns.s3_minefield = function (sec, frame, diff, w) {
+    if (sec >= 20) return;
+    const every = diff >= 2 ? 200 : 240;
+    if (frame % every === 0) { const left = Math.floor(frame / every) % 2 === 0; spawn('Layer', left ? 10 : w - 10, { side: left ? 'left' : 'right', y: rnd(130, 250) }); }
+    if (frame % 55 === 0) spawn(diff >= 2 ? 'LocatorSwarm' : 'Locator', rnd(30, w - 30), { speedOverride: 1.3 });
+    if (sec >= 6 && frame % 160 === 0) spawn('Kamikaze', rnd(40, w - 40));
+};
+// 轰炸航线：重型轰炸机投下集束弹，自爆机伴飞
+WORKSHOP.patterns.s3_bomber_run = function (sec, frame, diff, w) {
+    if (sec >= 22) return;
+    if (frame % 330 === 30) { const n = diff >= 2 ? 2 : 1; for (let i = 0; i < n; i++) spawn('Bomber', n === 1 ? rnd(w * 0.3, w * 0.7) : w * (0.3 + i * 0.4), { speedOverride: 0.55 }); }
+    if (sec >= 3 && frame % 120 === 0) spawn(diff >= 3 ? 'KamikazeSwarm' : 'Kamikaze', rnd(40, w - 40));
+    if (frame % 70 === 0) spawn('Locator', rnd(30, w - 30), { speedOverride: 1.6 });
+};
+// 护盾墙：盾卫罩住炮台阵——先拆盾卫，或者绕到护盾外
+WORKSHOP.patterns.s3_shield_wall = function (sec, frame, diff, w) {
+    if (sec === 1 && frame % 60 === 0) {
+        const tt = diff >= 2 ? 'TurretSwarm' : 'Turret', n = diff >= 2 ? 4 : 3;
+        for (let i = 0; i < n; i++) spawn(tt, w * (i + 0.5) / n, { y: -40 - (i % 2) * 30 });
+        spawn('Aegis', w * 0.5, { y: -90 });
+        if (diff >= 1) spawn('Aegis', w * (Math.random() < 0.5 ? 0.25 : 0.75), { y: -140 });
+    }
+    if (sec >= 8 && sec < 20 && frame % 240 === 0) { spawn('Aegis', rnd(60, w - 60)); spawn('Tank', rnd(60, w - 60), { speedOverride: 0.6 }); }
+    if (sec >= 3 && sec < 22 && frame % 75 === 0) spawn('Locator', rnd(30, w - 30), { speedOverride: 1.4 });
+};
+// 坩埚：变异炮台 + 裂变囊 + 轰炸机 + 布雷机混战
+WORKSHOP.patterns.s3_crucible = function (sec, frame, diff, w) {
+    if (sec >= 23) return;
+    if (sec === 2 && frame % 60 === 0) { spawn('MutantTurret', w * 0.15, { isAbyss: diff >= 3 }); spawn('MutantTurret', w * 0.85, { isAbyss: diff >= 3 }); }
+    if (frame % 130 === 0) spawn(diff >= 2 ? 'FissionSwarm' : 'Fission', rnd(50, w - 50), { speedOverride: 1.0 });
+    if (sec >= 6 && frame % 360 === 0) spawn('Bomber', rnd(w * 0.25, w * 0.75), { speedOverride: 0.55 });
+    if (sec >= 10 && frame % 300 === 120) { const left = Math.random() < 0.5; spawn('Layer', left ? 10 : w - 10, { side: left ? 'left' : 'right', y: rnd(140, 240) }); }
+    if (frame % (diff >= 2 ? 40 : 55) === 0) spawn('Locator', rnd(30, w - 30), { speedOverride: 1.3 + diff * 0.1 });
+};
+// 母舰压境：航母坐镇上空不断放出飞镖机，护航编队掩护
+WORKSHOP.patterns.s3_carrier = function (sec, frame, diff, w) {
+    if (sec === 1 && frame % 60 === 0) spawn('Carrier', w / 2, { force: true, y: -60 });
+    if (sec >= 4 && sec < 26 && frame % 150 === 0) spawn('Formation_V_Strike', rnd(100, w - 100));
+    if (diff >= 2 && sec >= 8 && sec < 26 && frame % 260 === 0) spawn('Aegis', rnd(60, w - 60));
+    if (sec >= 12 && sec < 26 && frame % 200 === 0) spawn(diff >= 2 ? 'WandererHigh' : 'WandererLow', rnd(60, w - 60), { side: null });
+};
+
+// ═══════════ 区域 4 · 静默星域 ═══════════
+WORKSHOP.patterns.s4_drift = function (sec, frame, diff, w) {
+    meteorShower(sec, frame, diff, w, () => {
+        if (sec >= 6 && frame % 140 === 0) { const cx = rnd(60, w - 60); spawn('Dart', cx - 16); spawn('Dart', cx + 16); }
+    });
+};
+// 飞镖群：V 字飞镖编队追踪俯冲
+WORKSHOP.patterns.s4_dart_swarm = function (sec, frame, diff, w) {
+    if (sec >= 20) return;
+    if (frame % 120 === 0) {
+        const t = diff >= 3 ? 'DartSwarm' : 'Dart', cx = rnd(80, w - 80);
+        [[0, 0], [-24, -22], [24, -22], [-48, -44], [48, -44]].forEach(([dx, dy]) => spawn(t, cx + dx, { y: -40 + dy }));
+    }
+    if (sec >= 5 && frame % 90 === 0) spawn('WandererLow', rnd(40, w - 40), { side: null });
+    if (diff >= 2 && sec >= 10 && frame % 200 === 0) spawn('Turret', rnd(40, w - 40));
+};
+// 狙击线：两翼狙击机交替锁定——看到瞄准线停住闪烁，立刻横移
+WORKSHOP.patterns.s4_snipers = function (sec, frame, diff, w) {
+    if (sec >= 22) return;
+    if (frame % 240 === 30) { spawn('Lancer', w * 0.15); if (diff >= 1) spawn('Lancer', w * 0.85); }
+    if (diff >= 3 && frame % 240 === 150) spawn('Lancer', w * 0.5);
+    if (frame % 65 === 0) spawn(diff >= 2 ? 'LocatorSwarm' : 'Locator', rnd(30, w - 30), { speedOverride: 1.4 });
+    if (sec >= 8 && frame % 180 === 0) spawn('Dart', rnd(40, w - 40));
+};
+// 幽灵闪现：幽灵机显形射击后消失，换个位置再出现
+WORKSHOP.patterns.s4_wraiths = function (sec, frame, diff, w) {
+    if (sec >= 22) return;
+    if (frame % (diff >= 2 ? 150 : 190) === 0) spawn('Phantom', rnd(60, w - 60));
+    if (frame % 80 === 0) spawn('Locator', rnd(30, w - 30), { speedOverride: 1.5 });
+    if (sec >= 6 && frame % 140 === 0) spawn(diff >= 2 ? 'KamikazeSwarm' : 'Kamikaze', rnd(40, w - 40));
+};
+// 医疗队：修复机跟着坦克与炮台——优先击落修复机
+WORKSHOP.patterns.s4_medics = function (sec, frame, diff, w) {
+    if (sec >= 22) return;
+    if (sec === 2 && frame % 60 === 0) {
+        const tt = diff >= 2 ? 'TurretSwarm' : 'Turret';
+        spawn(tt, w * 0.2); spawn(tt, w * 0.8); spawn('Mender', w * 0.5, { y: -60 });
+    }
+    if (frame % 300 === 60) { const x = rnd(80, w - 80); spawn('Tank', x, { speedOverride: 0.55 }); spawn('Mender', clamp(x + rnd(-60, 60), 40, w - 40), { y: -70 }); }
+    if (frame % 70 === 0) spawn('Locator', rnd(30, w - 30), { speedOverride: 1.4 });
+    if (diff >= 2 && sec >= 10 && frame % 250 === 0) spawn('Phantom', rnd(60, w - 60));
+};
+// 蛛网阵：盾卫 + 修复机 + 炮台的合成编队，狙击机与飞镖穿插
+WORKSHOP.patterns.s4_web = function (sec, frame, diff, w) {
+    if (sec >= 23) return;
+    if (frame % 360 === 30) { const cx = rnd(110, w - 110); spawn('Aegis', cx, { y: -60 }); spawn('Mender', cx + 50, { y: -100 }); spawn('Turret', cx - 50, { y: -40 }); }
+    if (frame % 280 === 140) spawn('Lancer', Math.random() < 0.5 ? w * 0.12 : w * 0.88);
+    if (frame % 120 === 0) { const t = diff >= 3 ? 'DartSwarm' : 'Dart'; for (let i = 0; i < 3; i++) spawn(t, w * (0.25 + i * 0.25), { y: -40 - i * 10 }); }
+    if (frame % 60 === 0) spawn('Locator', rnd(30, w - 30), { speedOverride: 1.5 });
+};
+// 双子母舰：两艘航母先后入场
+WORKSHOP.patterns.s4_carrier_twin = function (sec, frame, diff, w) {
+    if (sec === 1 && frame % 60 === 0) spawn('Carrier', w * 0.32, { force: true, y: -60 });
+    if (sec === 12 && frame % 60 === 0) spawn('Carrier', w * 0.68, { force: true, y: -60 });
+    if (sec >= 4 && sec < 26 && frame % 160 === 0) spawn(diff >= 2 ? 'FissionSwarm' : 'Fission', rnd(60, w - 60));
+    if (sec >= 6 && sec < 26 && frame % 220 === 0) spawn('Mender', rnd(60, w - 60), { y: -60 });
 };

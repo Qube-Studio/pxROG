@@ -12,7 +12,7 @@ function threatOf(x, y, vx, vy) {
     return closing * 40 + (1 - Math.min(1, d / 700)) * 100;
 }
 function enemyThreat(e) { return threatOf(e.x, e.y, e._vx || 0, e._vy || 0) + (e.isKamikaze && e.state !== 'ENTER' ? 60 : 0) + (e.isBoss ? 20 : 0); }
-function onField(e) { return e.active && e.hp > 0 && e.y > -10 && e.y < height - 10 && e.x > -10 && e.x < width + 10; }
+function onField(e) { return e.active && e.hp > 0 && !e.intangible && e.y > -10 && e.y < height - 10 && e.x > -10 && e.x < width + 10; }
 // 当前火力 ÷ 出击时火力（Boss 出场时据此加固装甲）
 function firepowerRatio() { const b = Arsenal.firepower(true); return b > 0 ? Arsenal.firepower(false) / b : 1; }
 
