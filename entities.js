@@ -814,9 +814,14 @@ class BossScrapDominator extends BaseEnemy {
         initSprites();
         const mk2 = mk >= 2;
         super(x, y, mk2 ? sprites.boss_mk2 : sprites.boss_scrap, 1, 100, '#b45cff');
-        const d = DIFF_CONFIG[currentDifficulty];
-        this.hp = d.bossHp * (1 + (tier - 1) * 0.75) * (mk2 ? 1.35 : 1); this.maxHp = this.hp;
+        const d = DIFF_CONFIG[currentDifficulty], B = WORKSHOP.data.boss || {};
+        // 火力评估：按本局火力相对出击时的倍率加固装甲（亚线性，升级依然更快击破）
+        this.fpRatio = !isAttract && player && typeof firepowerRatio === 'function' ? firepowerRatio() : 1;
+        this.armorMul = Math.pow(clamp(this.fpRatio, 1, B.scaleCap || 40), B.scaleExp ?? 0.75);
+        this.hp = d.bossHp * (1 + (tier - 1) * (B.tierStep ?? 0.15)) * (mk2 ? 1.35 : 1) * this.armorMul; this.maxHp = this.hp;
         this.typeKey = 'Boss'; this.tier = tier; this.mk = mk;
+        // 锁血：每道阶段线都必须经过完整的转阶段演出，溢出伤害作废
+        this.gates = (B.gates || [0.75, 0.5, 0.25]).slice(0, 3); this.locked = false; this.pendingPhase = 0; this.rain = null;
         this.phase = 1; this.state = 'ENTER'; this.timer = 120; this.targetX = width / 2; this.anchorY = 118;
         this.isSpecial = true; this.isBoss = true; this.noVariant = true;
         this.laserWarnTimer = 0; this.laserFireTimer = 0; this.laserX = x;
@@ -833,9 +838,10 @@ class BossScrapDominator extends BaseEnemy {
         const tables = {
             1: [['SPAWN', 0.22], ['RING', 0.28], ['AIMED', 0.22], ['LASER', 0.18], ['CHARGE', 0.10]],
             2: [['SPAWN', 0.12], ['RING', 0.20], ['SPIRAL', 0.22], ['LASER', 0.16], ['CHARGE', 0.12], ['TURRETS', 0.08], ['AIMED', 0.10]],
-            3: [['SPAWN', 0.14], ['RING', 0.18], ['SPIRAL', 0.18], ['RUSH', 0.16], ['CHARGE', 0.14], ['LASER', 0.10], ['AIMED', 0.10]]
+            3: [['SPAWN', 0.14], ['RING', 0.18], ['SPIRAL', 0.18], ['RUSH', 0.16], ['CHARGE', 0.14], ['LASER', 0.10], ['AIMED', 0.10]],
+            4: [['RAIN', 0.22], ['SPIRAL', 0.18], ['RUSH', 0.14], ['CHARGE', 0.14], ['LASER', 0.12], ['RING', 0.10], ['AIMED', 0.10]]
         };
-        const tbl = tables[Math.min(3, this.phase)];
+        const tbl = tables[Math.min(4, this.phase)];
         let pick = tbl[0][0];
         for (let tries = 0; tries < 3; tries++) {
             let r = Math.random(), acc = 0;
@@ -852,48 +858,122 @@ class BossScrapDominator extends BaseEnemy {
             case 'LASER': this.state = 'ATTACK_LASER'; this.laserWarnTimer = 70; this.laserFireTimer = 70; this.laserX = aimPoint().x; break;
             case 'CHARGE': this.state = 'CHARGE_WARN'; this.timer = 65; sfx('warning'); break;
             case 'RUSH': this.state = 'RUSH'; this.rushPass = 0; this.dashVX = this.x < width / 2 ? 8 : -8; this.timer = 0; break;
+            case 'RAIN': this.state = 'ATTACK_RAIN'; this.timer = 110; this.startRain(); break;
         }
     }
     rest(t) { this.state = 'HOVER'; this.timer = Math.round(t * this.cdScale); }
+    // 废铁雨：8 条纵向通道中 5 条落下重型残骸，先闪烁预警；保证玩家附近 1–2 条通道内有安全道
+    startRain() {
+        const n = 8, lw = width / n, pl = clamp(Math.floor(player.x / lw), 0, n - 1);
+        const safe = new Set([clamp(pl + (Math.random() < 0.5 ? -1 : 1) * (1 + Math.floor(Math.random() * 2)), 0, n - 1)]);
+        while (safe.size < 3) safe.add(Math.floor(Math.random() * n));
+        const lanes = [];
+        for (let i = 0; i < n; i++) if (!safe.has(i)) lanes.push(i);
+        this.rain = { lanes, lw, t: 0, warn: 56, gap: 18, drops: currentDifficulty >= 2 ? 3 : 2 };
+        sfx('rainWarn');
+    }
+    updateRain() {
+        const r = this.rain;
+        if (!r) return;
+        const k = ++r.t - r.warn;
+        if (k > 0 && (k - 1) % r.gap === 0 && k <= r.gap * r.drops) {
+            for (const i of r.lanes) enemyBullets.push(new EnemyBullet((i + 0.5) * r.lw + (Math.random() - 0.5) * r.lw * 0.3, -12, 0, 3.4, 'big'));
+            triggerShake(3, 4); sfx('explodeS');
+        }
+        if (k > r.gap * r.drops) this.rain = null;
+    }
+    // 触线：锁血 + 护盾展开 + 清屏，等冲锋收尾后进入转阶段演出
+    lockPhase() {
+        if (this.locked) return;
+        this.locked = true; this.pendingPhase = this.phase + 1; this.rain = null;
+        for (const b of enemyBullets) if (b.active && particles.length < 300) particles.push(new Particle(b.x, b.y, '#e4c2ff', 0, 0, 8));
+        enemyBullets.length = 0;
+        triggerShake(10, 14); hitStop(6); flashScreen('255,255,255', 0.3);
+        effects.push(new RingFX(this.x, this.y, 96, '#ffffff', 18, 3));
+        sfx('bossLock');
+        EventBus.emit('BOSS_LOCK', { phase: this.pendingPhase });
+    }
+    beginShift() {
+        const B = WORKSHOP.data.boss || {};
+        this.state = 'SHIFT'; this.timer = this.shiftTotal = B.shift || 150; this.shiftAt = Math.round(this.timer * 0.55);
+        this.laserWarnTimer = this.laserFireTimer = 0;
+        sfx('bossCharge');
+    }
     enterPhase(n) {
         this.phase = n;
         if (n >= 3) this.sprite = this.mk >= 2 ? sprites.boss_mk2_phase2 : sprites.boss_scrap_phase2;
-        this.immune = 60;
         triggerShake(18, 30); hitStop(8); flashScreen(n >= 3 ? '255,42,85' : '180,92,255', 0.55);
         createExplosion(this.x, this.y, n >= 3 ? '#ff2a55' : '#b45cff', 44, 'big');
-        enemyBullets.length = 0;
         // 阶段掉落：2 能量 + 1 修复
         for (let i = 0; i < 2; i++) items.push(new Item(this.x + (i ? 24 : -24), this.y + 20, 'energy', 20));
         items.push(new Item(this.x, this.y + 30, 'hp', { isElite: false }));
-        if (n === 3) {
-            // 半血爆发：召唤三架高威胁游荡机 + 12 发追踪弹
-            for (let i = 0; i < 3; i++) window.spawnEnemyByType('WandererHigh', width * (0.25 + i * 0.25), { y: this.y + 10, side: null });
-            for (let i = 0; i < 12; i++) { const a = TAU / 12 * i; enemyBullets.push(new EnemyBullet(this.x, this.y, Math.cos(a) * 2.2, Math.sin(a) * 2.2, 'homing')); }
-        }
-        this.state = 'HOVER'; this.timer = 70;
+        if (!levelOverrides.noEnemyFire) this.signature(n);
+        if (n >= 4) this.cdScale *= (WORKSHOP.data.boss || {}).p4Haste || 0.8;
         EventBus.emit('BOSS_PHASE', { phase: n });
         sfx('bossPhase');
     }
+    // 转阶段招牌攻击（护盾仍在，玩家专心躲避）
+    signature(n) {
+        const ring = (cnt, sp, off, type) => { for (let i = 0; i < cnt; i++) { const a = TAU / cnt * (i + off); enemyBullets.push(new EnemyBullet(this.x, this.y, Math.cos(a) * sp, Math.sin(a) * sp, type)); } };
+        if (n === 2) {
+            // 装甲碎裂：两圈交错弹幕
+            const cnt = currentDifficulty >= 2 ? 22 : 18;
+            ring(cnt, 2.3, 0);
+            pendingFX.push({ at: frameCount + 14, fn: () => { if (this.active && this.hp > 0) ring(cnt, 2.0, 0.5); } });
+            for (let i = 0; i < 10 && particles.length < 300; i++) particles.push(new Particle(this.x + rnd(-40, 40), this.y + rnd(-20, 20), '#7d86b8', rnd(-3, 3), rnd(-2, 3), 30, 'debris'));
+        } else if (n === 3) {
+            // 半血爆发：召唤三架高威胁游荡机 + 12 发追踪弹
+            for (let i = 0; i < 3; i++) window.spawnEnemyByType('WandererHigh', width * (0.25 + i * 0.25), { y: this.y + 10, side: null });
+            ring(12, 2.2, 0, 'homing');
+        } else if (n === 4) {
+            // 核心过载：三圈加速环 + 解锁后立即进入螺旋
+            for (let k = 0; k < 3; k++) pendingFX.push({ at: frameCount + k * 12, fn: () => { if (this.active && this.hp > 0) ring(16, 1.8 + k * 0.45, k * 0.33, k === 1 ? 'big' : 'normal'); } });
+            this.afterShift = 'SPIRAL';
+        }
+    }
     takeDamage(amount, showText = true, isCrit = false, damageType = 'normal') {
-        if (this.immune > 0) { if (showText && config.dmgText && frameCount % 6 === 0 && !isAttract) pushFloatingText(this.x + (Math.random() - 0.5) * 40, this.y - 30, 'IMMUNE', '#7d86b8', false, false, '', 6); return; }
+        if (this.hp <= 0) return;
+        if (this.locked || this.immune > 0) { if (showText && config.dmgText && frameCount % 6 === 0 && !isAttract) pushFloatingText(this.x + (Math.random() - 0.5) * 40, this.y - 30, 'IMMUNE', '#7d86b8', false, false, '', 6); return; }
         if (this.state === 'CHARGE_DASH') amount *= 0.2;   // 冲锋时装甲闭合
+        // 锁血：伤害不会越过下一道阶段线
+        const gate = this.phase <= this.gates.length ? this.gates[this.phase - 1] * this.maxHp : 0;
+        if (gate > 0 && this.hp - amount <= gate) {
+            const real = this.hp - gate;
+            if (real > 0.05) super.takeDamage(real, showText, isCrit, damageType);
+            this.hp = gate;
+            this.lockPhase();
+            return;
+        }
         super.takeDamage(amount, showText, isCrit, damageType);
     }
     update() {
         if (endingState === 'bossDead' || this.hp <= 0) return;
         this.age++; if (this.flash > 0) this.flash--;
         if (this.immune > 0) this.immune--;
-        this.spinAngle += this.red ? 0.05 : 0.025;
+        this.spinAngle += this.red ? (this.locked ? 0.09 : 0.05) : (this.locked ? 0.06 : 0.025);
         const noFire = levelOverrides.noEnemyFire;
-        const pct = this.hp / this.maxHp;
-        if (this.state !== 'CHARGE_DASH' && this.state !== 'CHARGE_RETURN') {
-            if (this.phase === 1 && pct < 0.75) this.enterPhase(2);
-            else if (this.phase === 2 && pct < 0.5) this.enterPhase(3);
-            else if (this.phase === 3 && pct < 0.25) this.enterPhase(4);
-        }
+        if (this.locked && this.state !== 'SHIFT' && this.state !== 'CHARGE_DASH' && this.state !== 'CHARGE_RETURN') this.beginShift();
+        if (this.rain) this.updateRain();
         const tg = aimPoint();
 
-        if (this.state === 'ENTER') {
+        if (this.state === 'SHIFT') {
+            // 转阶段：回到中央蓄能 → 释放招牌攻击 → 护盾解除
+            this.timer--;
+            this.x += (width / 2 - this.x) * 0.05;
+            this.y += (this.anchorY - 8 - this.y) * 0.08;
+            if (this.timer > this.shiftAt) {
+                if (frameCount % 2 === 0 && particles.length < 300) {
+                    const a = Math.random() * TAU, r = 90 + Math.random() * 40, c = this.pendingPhase >= 3 ? '#ff2a55' : '#e4c2ff';
+                    particles.push(new Particle(this.x + Math.cos(a) * r, this.y + Math.sin(a) * r * 0.8, c, -Math.cos(a) * r / 13, -Math.sin(a) * r * 0.8 / 13, 13, 'spark'));
+                }
+            } else if (this.timer === this.shiftAt) this.enterPhase(this.pendingPhase);
+            if (this.timer <= 0) {
+                this.locked = false; this.pendingPhase = 0; this.targetX = width / 2;
+                if (this.afterShift === 'SPIRAL' && !noFire) { this.state = 'ATTACK_SPIRAL'; this.timer = 150; this.lastAttack = 'SPIRAL'; }
+                else { this.state = 'HOVER'; this.timer = 30; }
+                this.afterShift = null;
+            }
+        } else if (this.state === 'ENTER') {
             this.y += 1.1;
             if (this.y >= this.anchorY) { this.state = 'HOVER'; this.timer = 60; }
         } else if (this.state === 'HOVER') {
@@ -939,6 +1019,16 @@ class BossScrapDominator extends BaseEnemy {
                 for (let k = 0; k < arms; k++) { const a = this.spinAngle * 3 + k * TAU / arms; enemyBullets.push(new EnemyBullet(this.x, this.y, Math.cos(a) * 2.4, Math.sin(a) * 2.4, this.mk >= 2 && k % 2 ? 'spiral' : 'normal')); }
             }
             if (this.timer <= 0) this.rest(80);
+        } else if (this.state === 'ATTACK_RAIN') {
+            // 升空压阵；精英以上难度在残骸落下时穿插瞄准扇射
+            this.timer--;
+            this.x += (width / 2 - this.x) * 0.03;
+            this.y += (this.anchorY - 22 - this.y) * 0.06;
+            if (currentDifficulty >= 2 && (this.timer === 70 || this.timer === 34)) {
+                const base = Math.atan2(tg.y - this.y, tg.x - this.x);
+                for (let i = -1; i <= 1; i++) enemyBullets.push(new EnemyBullet(this.x, this.y + 24, Math.cos(base + i * 0.2) * 3, Math.sin(base + i * 0.2) * 3));
+            }
+            if (this.timer <= 0) this.rest(60);
         } else if (this.state === 'ATTACK_TURRETS') {
             if (--this.timer === 0) {
                 window.spawnEnemyByType('TurretSwarm', 40, { y: 60, isDumbFire: true, fireInterval: 36 });
@@ -1001,6 +1091,18 @@ class BossScrapDominator extends BaseEnemy {
     onBossDefeated() { EventBus.emit('BOSS_DEFEATED', { boss: this }); }
     draw(ctx) {
         const red = this.red;
+        // 废铁雨预警：危险通道闪烁 + 顶部下落箭头
+        const rn = this.rain;
+        if (rn && rn.t < rn.warn + 4 && endingState === 'none') {
+            const k = Math.min(1, rn.t / rn.warn), blink = frameCount % 8 < 4;
+            for (const i of rn.lanes) {
+                const x0 = i * rn.lw, cx = x0 + rn.lw / 2;
+                ctx.fillStyle = `rgba(255,42,85,${0.05 + k * 0.12 + (blink ? 0.05 : 0)})`;
+                ctx.fillRect(x0 + 4, 0, rn.lw - 8, height);
+                ctx.fillStyle = `rgba(255,154,175,${0.45 + k * 0.5})`;
+                for (let j = 0; j < 3; j++) { const yy = 96 + j * 12 + (frameCount * 2) % 12; ctx.fillRect(cx - 6, yy, 12, 2); ctx.fillRect(cx - 3, yy + 2, 6, 2); }
+            }
+        }
         // 轨道浮游节点
         const n = 6, R = 58;
         ctx.globalCompositeOperation = 'lighter';
@@ -1032,6 +1134,25 @@ class BossScrapDominator extends BaseEnemy {
             const px = this.x + Math.cos(a) * R, py = this.y + Math.sin(a) * R * 0.45;
             ctx.fillStyle = red ? '#ff2a55' : '#b45cff'; ctx.fillRect(px - 3, py - 3, 6, 6);
             ctx.fillStyle = '#ffffff'; ctx.fillRect(px - 1, py - 2, 2, 2);
+        }
+        // 锁血护盾：像素点阵椭圆 + 蓄能核心
+        if (this.locked && endingState === 'none') {
+            const t = this.age, R1 = 64 + Math.sin(t * 0.2) * 2, hot = this.pendingPhase >= 3;
+            ctx.globalCompositeOperation = 'lighter';
+            if (this.state === 'SHIFT' && this.timer > this.shiftAt) {
+                const k = 1 - (this.timer - this.shiftAt) / Math.max(1, this.shiftTotal - this.shiftAt), s = 24 + k * 70;
+                ctx.globalAlpha = 0.25 + k * 0.55;
+                ctx.drawImage(hot ? sprites.glowRed : sprites.glowViolet, this.x - s / 2, this.y - s / 2, s, s);
+            }
+            ctx.globalAlpha = 0.2 + Math.sin(t * 0.3) * 0.06;
+            ctx.drawImage(sprites.glowWhite, this.x - 72, this.y - 72, 144, 144);
+            ctx.globalAlpha = 0.9;
+            for (let i = 0; i < 32; i++) {
+                const a = TAU / 32 * i + t * 0.03;
+                ctx.fillStyle = (i + (t >> 2)) % 4 === 0 ? '#ffffff' : (hot ? '#ff9aaf' : '#e4c2ff');
+                ctx.fillRect(Math.round(this.x + Math.cos(a) * R1) - 1, Math.round(this.y + Math.sin(a) * R1 * 0.82) - 1, 3, 3);
+            }
+            ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
         }
         if (this.state === 'ATTACK_LASER' && endingState === 'none') {
             if (this.laserWarnTimer > 0) {

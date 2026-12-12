@@ -13,6 +13,8 @@ function threatOf(x, y, vx, vy) {
 }
 function enemyThreat(e) { return threatOf(e.x, e.y, e._vx || 0, e._vy || 0) + (e.isKamikaze && e.state !== 'ENTER' ? 60 : 0) + (e.isBoss ? 20 : 0); }
 function onField(e) { return e.active && e.hp > 0 && e.y > -10 && e.y < height - 10 && e.x > -10 && e.x < width + 10; }
+// 当前火力 ÷ 出击时火力（Boss 出场时据此加固装甲）
+function firepowerRatio() { const b = Arsenal.firepower(true); return b > 0 ? Arsenal.firepower(false) / b : 1; }
 
 const Arsenal = {
     units: [], shots: [], fx: [], queue: [], groups: [], manual: [], t: 0,
@@ -31,6 +33,66 @@ const Arsenal = {
     wingShare() { return 1 + (this.A().wingShare || 0) * (this.mainMul() - 1); },
     subCd() { return Math.max(0.4, 1 - (player.upgrades.arms_up || 0) * this.A().armsLv.cd); },
     magnetBonus() { let n = 0; for (const u of this.units) if (u.type === 'mr5') n += this.A().mr5.magnet; return n; },
+
+    // —— 火力评估：对单个大型目标的持续输出估算（伤害/秒）——
+    // base=true 按出击时的状态估算（无科技、无黑市模块、强化 0 级），作为 Boss 血量适配的基准。
+    // 主炮与浮游炮按「常态 75% + 超载 25%」的时间占比折算；手动武装按冷却利用率 60% 计；防御类僚机不计输出。
+    firepower(base = false) {
+        const p = player, A = this.A();
+        if (!p) return 1;
+        const eq = id => base ? (id === 'proto2' && p.loadout.primary === 'proto2' ? 1 : 0) : p.eq(id);
+        // 常态 / 超载两套主炮属性（基准状态按出击时数值手算）
+        const sk = p.skillActiveTimer, S = p.baseStats;
+        const stat = over => {
+            if (base) { const cr = S.critRate + (over ? 0.8 : 0); return { dmg: S.damage, rate: S.fireRate / (over ? 1.25 : 1), crit: 1 + Math.min(1, cr) * (S.critDamage + Math.max(0, cr - 1) - 1) }; }
+            p.skillActiveTimer = over ? 1 : 0;
+            const r = { dmg: p.getStat('damage'), rate: p.getStat('fireRate'), crit: 1 + Math.min(1, p.getStat('critRate')) * (p.getStat('critDamage') - 1) };
+            p.skillActiveTimer = sk;
+            return r;
+        };
+        const lw = base ? 0 : this.wingLv(), la = base ? 0 : (p.upgrades.arms_up || 0), mm = base ? 1 : this.mainMul();
+        const wEff = 1 + lw * A.wingLv.effect, wCd = Math.max(0.4, 1 - lw * A.wingLv.cd), wSh = 1 + (A.wingShare || 0) * (mm - 1);
+        const sMul = (1 + la * A.armsLv.dmg) * (1 + A.subShare * (mm - 1)), sCd = Math.max(0.4, 1 - la * A.armsLv.cd);
+        const slots = p.shootSlots || 1, lz = eq('laser'), pu = eq('pulse'), sp = eq('spread');
+        const gtN = this.groups.reduce((n, g) => n + (g.type === 'gt2' ? g.size : 0), 0);
+        // 主炮（激光 / 脉冲点射 / 散射 / 爆裂 / 原型二式）+ 浮游炮
+        const gun = ({ dmg, rate, crit }) => {
+            rate = Math.max(1, rate);
+            const bc = pu >= 3 ? 4 : 3, cyc = pu ? rate * ([2.4, 2.0, 1.6][pu - 1] || 1.6) + bc * 4 : 1;
+            let main;
+            if (lz) main = dmg * (0.25 + (lz - 1) * 0.15) * slots * 12 * crit * (pu ? bc * 4 / cyc : 1);
+            else {
+                // 散射命中数：按约 450px 交战距离推算各弹道横向偏移，超出 Boss 半宽（≈51px）的弹道视为落空
+                let shots = slots;
+                if (sp) {
+                    const c = Math.min(5, sp + 1), gap = slots > 1 ? 10 : 0, lat = eq('proto2') ? 32 : 48;
+                    shots = 0;
+                    for (let s = 0; s < slots; s++) for (let i = 0; i < c; i++) if (Math.abs((i - (c - 1) / 2) * lat + (s - (slots - 1) / 2) * gap) <= 51) shots++;
+                }
+                main = (pu ? bc * 60 / cyc * 1.25 : 60 / rate) * shots * dmg * crit * (1 + eq('aoe') * 0.2);
+            }
+            if (eq('proto2')) main *= currentDifficulty === 3 ? 1.6 : 1.75;
+            return main + gtN * dmg / (p.ship.dmgMul || 1) * A.gt2.dmgMul * wEff * crit * 60 / Math.max(6, rate * A.gt2.rateMul * wCd);
+        };
+        const U = 0.25;
+        let arms = gun(stat(false)) * (1 - U) + gun(stat(true)) * U;
+        // 其余武装
+        const USE = 0.6;
+        for (const g of this.groups) {
+            const n = g.size, d = A[g.type];
+            switch (g.type) {
+                case 'as1': arms += n * d.dmg[lw] * wSh * 60 / (d.swoopCD[lw] * (1 + d.respawn) + d.arc[lw]); break;
+                case 'rfa': arms += n * d.dmg * sMul * 60 / (d.interval * sCd); break;
+                case 'ts7': arms += n * d.dmg * sMul * 60 / (d.interval * sCd) * 0.4; break;   // 射程短，只有贴近时生效
+                case 'avenger': arms += n * d.dmg * sMul * 60 / (d.cd * sCd) * USE; break;
+                case 'asr': arms += n * d.fan.length * d.dmg * 0.8 * sMul * 60 / (d.cd * sCd) * USE; break;
+                case 'rg2': arms += n * d.dmg * sMul * 60 / (d.cd * sCd) * USE; break;
+                case 'gw9': arms += n * (d.implode + d.tickDmg * 20) * sMul * 60 / (d.cd * sCd) * USE; break;
+                case 'pnam': arms += n * d.nukeDmg * wEff * wSh * 60 / (d.cd * wCd) * USE * 0.6; break;   // 6 PT 一发，用得更省
+            }
+        }
+        return arms;
+    },
 
     // —— 根据玩家挂载生成单位与手动组 ——
     reset(p) {

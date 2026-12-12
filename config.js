@@ -18,10 +18,10 @@ const config = Object.assign({}, DEFAULT_CONFIG);
 // ── 难度 ──
 // hpMul：机体耐久倍率；hpCap：关卡推进带来的敌机血量成长上限
 const DIFF_CONFIG = [
-    { name: "新兵", en: "ROOKIE",  desc: "敌机更脆，算力掉落 +20%。适合熟悉机体与武装。", hpMod: 0.8, dmgMod: 0.8, spawnMod: 0.8, ptMod: 1.2, fireMod: 1.2, bulletSpd: 0.9, hpMul: 1, p_dmg: 12, maxEnemies: 24, bossHp: 4500, hpCap: 2.0 },
-    { name: "老手", en: "VETERAN", desc: "标准战斗强度。推荐首次通关使用。",               hpMod: 1.0, dmgMod: 1.0, spawnMod: 1.0, ptMod: 1.0, fireMod: 1.0, bulletSpd: 1.0, hpMul: 1, p_dmg: 12, maxEnemies: 36, bossHp: 6000, hpCap: 2.5 },
-    { name: "精英", en: "ELITE",   desc: "集群敌机加入，火力与血量全面提升。",             hpMod: 1.35, dmgMod: 1.1, spawnMod: 1.3, ptMod: 1.0, fireMod: 0.8, bulletSpd: 1.12, hpMul: 1, p_dmg: 12, maxEnemies: 50, bossHp: 8400, hpCap: 3.0 },
-    { name: "深渊", en: "ABYSS",   desc: "机体耐久 -15%、物价上浮 20%、承伤 +20%。",       hpMod: 1.5, dmgMod: 1.2, spawnMod: 1.5, ptMod: 0.9, fireMod: 0.66, bulletSpd: 1.22, hpMul: 0.85, p_dmg: 10, maxEnemies: 70, bossHp: 10000, hpCap: 3.5 }
+    { name: "新兵", en: "ROOKIE",  desc: "敌机更脆，算力掉落 +20%。适合熟悉机体与武装。", hpMod: 0.8, dmgMod: 0.8, spawnMod: 0.8, ptMod: 1.2, fireMod: 1.2, bulletSpd: 0.9, hpMul: 1, p_dmg: 12, maxEnemies: 24, bossHp: 4300, hpCap: 2.0 },
+    { name: "老手", en: "VETERAN", desc: "标准战斗强度。推荐首次通关使用。",               hpMod: 1.0, dmgMod: 1.0, spawnMod: 1.0, ptMod: 1.0, fireMod: 1.0, bulletSpd: 1.0, hpMul: 1, p_dmg: 12, maxEnemies: 36, bossHp: 5600, hpCap: 2.5 },
+    { name: "精英", en: "ELITE",   desc: "集群敌机加入，火力与血量全面提升。",             hpMod: 1.35, dmgMod: 1.1, spawnMod: 1.3, ptMod: 1.0, fireMod: 0.8, bulletSpd: 1.12, hpMul: 1, p_dmg: 12, maxEnemies: 50, bossHp: 5900, hpCap: 3.0 },
+    { name: "深渊", en: "ABYSS",   desc: "机体耐久 -15%、物价上浮 20%、承伤 +20%。",       hpMod: 1.5, dmgMod: 1.2, spawnMod: 1.5, ptMod: 0.9, fireMod: 0.66, bulletSpd: 1.22, hpMul: 0.85, p_dmg: 10, maxEnemies: 70, bossHp: 6800, hpCap: 3.5 }
 ];
 
 const RARITY = {

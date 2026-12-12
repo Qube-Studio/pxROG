@@ -334,6 +334,11 @@ body.touch .khint, body.touch .btn kbd { display: none; }
 .boss-track::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 7px, var(--ink) 7px 8px); }
 .boss-mark { width: 2px !important; background: var(--white); z-index: 2; opacity: 0.7; }
 .boss-mark.m75 { left: 75% !important; } .boss-mark.m50 { left: 50% !important; } .boss-mark.m25 { left: 25% !important; }
+/* 锁血：护盾条纹覆盖血条，阶段标签闪白 */
+.boss-bar.lock .boss-track { --pb: var(--v-hi); }
+.boss-bar.lock .boss-fill { background: repeating-linear-gradient(135deg, var(--white) 0 4px, var(--v-hi) 4px 8px); animation: lock-stripes 0.5s linear infinite; }
+@keyframes lock-stripes { to { background-position: 22.63px 0; } }
+.boss-bar.lock .boss-phase { color: var(--white); animation: blink 0.4s steps(2) infinite; }
 
 /* ═════════ 播报 ═════════ */
 .banner {

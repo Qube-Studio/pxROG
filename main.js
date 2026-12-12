@@ -346,7 +346,11 @@ const Systems = {
             UI.el.bossName.textContent = d.name;
             sfx('warning');
             if (getCassette().mode !== 'rhythm') AudioSystem.playTrack('boss', { restart: true, fade: 1.6 });
+            // 火力评估结果（Boss 按玩家火力加固装甲）
+            const b = d.boss;
+            if (b.armorMul >= 1.15) pendingFX.push({ at: frameCount + 170, fn: () => { if (bossRef === b && b.active) showSystemMessage(`>> 主宰者扫描火力：装甲加固 +${Math.round((b.armorMul - 1) * 100)}%`, '#e4c2ff'); } });
         });
+        EventBus.on('BOSS_LOCK', () => showSystemMessage('>> 阶段线锁定：主宰者护盾展开', '#e4c2ff'));
         EventBus.on('BOSS_PHASE', d => {
             const msg = { 2: ['>> 主宰者装甲破损：武装系统升级', '#b45cff'], 3: ['>> 警告：主宰者进入狂暴模式', '#ff2a55'], 4: ['>> 核心过载：主宰者最终阶段', '#ff2a55'] }[d.phase];
             if (msg) showSystemMessage(msg[0], msg[1]);
@@ -499,7 +503,8 @@ function updateEndlessDirector() {
         if (!isBossSpawned && gameTimeSeconds >= d.nextBoss) {
             d.bossTier++;
             const boss = new BossScrapDominator(width / 2, -70, d.bossTier, d.bossTier % 2 === 0 ? 2 : 1);
-            if (d.bossTier === 1) { boss.hp *= 0.7; boss.maxHp = boss.hp; }   // 首只 Boss 出现时配置尚弱
+            // 无尽模式 Boss 周期出现，成长已由火力评估覆盖：整体血量打折，MK.II 也不再额外加血
+            boss.hp *= ((WORKSHOP.data.boss || {}).endlessMul || 0.55) / (boss.mk >= 2 ? 1.35 : 1); boss.maxHp = boss.hp;
             enemies.push(boss);
         }
         if (gameTimeSeconds > 0 && gameTimeSeconds % 60 === 0 && !isBossSpawned) { restockShop(); showSystemMessage('>> 黑市已补货', '#ff2a55'); }

@@ -233,6 +233,15 @@ const AudioSystem = {
                 for (let i = 0; i < 6; i++) this._tone({ type: 'square', f0: i % 2 ? 330 : 440, dur: 0.22, vol: 0.06, at: i * 0.25, attack: 0.01 }); break;
             case 'bossPhase': if (!this._ok(name, 0.5)) return;
                 this._tone({ type: 'sawtooth', f0: 900, f1: 60, dur: 0.9, vol: 0.12 }); this._noise({ dur: 0.9, vol: 0.2, f0: 3000, f1: 100 }); break;
+            case 'bossLock': if (!this._ok(name, 0.5)) return;   // 锁血护盾展开
+                this._tone({ type: 'square', f0: 220, f1: 880, dur: 0.16, vol: 0.07 });
+                this._tone({ type: 'triangle', f0: 1760, f1: 1320, dur: 0.4, vol: 0.06, at: 0.14 });
+                this._noise({ dur: 0.3, vol: 0.12, f0: 7000, f1: 1500, type: 'highpass', q: 0.5 }); break;
+            case 'bossCharge': if (!this._ok(name, 1)) return;   // 转阶段蓄能
+                this._tone({ type: 'sawtooth', f0: 70, f1: 560, dur: 1.15, vol: 0.05, attack: 0.4 });
+                this._tone({ type: 'square', f0: 140, f1: 1120, dur: 1.15, vol: 0.02, attack: 0.5 }); break;
+            case 'rainWarn': if (!this._ok(name, 0.8)) return;   // 废铁雨预警
+                for (let i = 0; i < 3; i++) this._tone({ type: 'square', f0: 880, f1: 440, dur: 0.14, vol: 0.05, at: i * 0.18 }); break;
             case 'ram': if (!this._ok(name, 0.04)) return;
                 this._tone({ type: 'sine', f0: 170, f1: 42, dur: 0.16, vol: 0.32 }); this._noise({ dur: 0.1, vol: 0.12, f0: 4000, f1: 800 }); break;
             case 'perfect': if (!this._ok(name, 0.05)) return;

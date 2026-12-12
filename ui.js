@@ -231,8 +231,10 @@ const UI = {
         if (bossOn) {
             const bk = Math.max(0, bossRef.hp / bossRef.maxHp).toFixed(3);
             this.style(E.bossFill, 'bf', 'transform', `scaleX(${bk})`); this.style(E.bossGhost, 'bg', 'transform', `scaleX(${bk})`);
-            this.set(E.bossPhase, 'bp', ['PHASE 1', 'PHASE 2 · 破甲', 'PHASE 3 · 狂暴', 'PHASE 4 · 过载'][Math.min(4, bossRef.phase) - 1]);
+            const lock = !!bossRef.locked;
+            this.set(E.bossPhase, 'bp', lock ? `SHIELD · PHASE ${bossRef.pendingPhase || bossRef.phase + 1}` : ['PHASE 1', 'PHASE 2 · BREACH', 'PHASE 3 · BERSERK', 'PHASE 4 · OVERLOAD'][Math.min(4, bossRef.phase) - 1]);
             this.cls(E.bossBar, 'bb', 'p2', bossRef.phase >= 3);
+            this.cls(E.bossBar, 'bb', 'lock', lock);
         } else {
             const w = currentWaveInfo();
             this.set(E.hudWaveIdx, 'wi', w.idx); this.set(E.hudWaveName, 'wn', w.name);

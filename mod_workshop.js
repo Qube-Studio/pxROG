@@ -43,6 +43,11 @@ window.WORKSHOP = {
             gw9:  { cost: 2, cd: 900, stagger: 30, life: 180, pullR: 110, coreR: 40, tick: 6, tickDmg: 3, implode: 50, eatR: 60 }
         },
 
+        // Boss：gates = 锁血阶段线（血量比例，最多 3 道）；shift = 转阶段演出帧数（全程无敌）
+        // scaleExp：火力评估指数。出场血量 × (当前火力 / 出击时火力)^scaleExp；scaleCap = 火力倍率上限
+        // endlessMul：无尽模式 Boss 血量倍率；tierStep：无尽模式每级 Boss 额外血量；p4Haste：最终阶段招式间隔倍率
+        boss: { gates: [0.75, 0.5, 0.25], shift: 150, scaleExp: 0.75, scaleCap: 40, endlessMul: 0.55, tierStep: 0.15, p4Haste: 0.8 },
+
         enemies: {
             "Locator":        { hp: 18,  weight: 1,  unlockTime: 0,   role: 'fodder',  leak: 3 },
             "WandererLow":    { hp: 30,  weight: 3,  unlockTime: 5,   role: 'fodder',  leak: 3 },
