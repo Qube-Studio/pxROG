@@ -11,11 +11,11 @@ Object.assign(PRIMARY_TYPES, {
     wave:    { code: 'WV-1', name: '波动炮', color: '#b45cff', slots: 1, tag: 'BARRAGE', no: ['laser', 'pulse', 'homing'],
                desc: '左右摆动的波动弹，扫过一整片区域并穿透 1 个目标。散弹模组增加波束（双螺旋）。' },
     arc:     { code: 'AC-7', name: '电弧炮', color: '#6fb7ff', slots: 1, tag: 'SHOCK', no: ['laser', 'pulse', 'pierce', 'homing', 'spread'],
-               desc: '自动锁定前方最近的敌机放电，必定命中并跳跃到附近敌机；射程约半屏。伤害属于电弧，电弧类芯片对它同样生效。' },
+               desc: '自动锁定前方最近的敌机放电，必定命中并跳跃到附近敌机；射程约半屏。伤害按电弧结算。' },
     flame:   { code: 'FL-9', name: '喷火器', color: '#ff5a36', slots: 1, tag: 'BURN', no: ['laser', 'pulse', 'pierce', 'homing', 'spread'],
                desc: '持续喷射火焰，灼烧锥形范围内的所有敌机并点燃它们，还能烧掉部分敌弹；射程很短，需要贴近。' },
     needle:  { code: 'NX-2', name: '针刺', color: '#ff6b8b', slots: 1, tag: 'CRIT', no: ['laser', 'pulse'],
-               desc: '极高射速的穿甲针。单发伤害低，自带暴击率 +12%、暴击伤害 +30%；命中次数多，最吃命中触发类芯片。' },
+               desc: '高射速穿甲针，射速约为标准炮的 1.8 倍；单发伤害低，自带暴击率 +12%、暴击伤害 +30%。' },
     charge:  { code: 'CH-1', name: '蓄能炮', color: '#00e5ff', slots: 1, tag: 'BLAST', no: ['laser', 'pulse'],
                desc: '自动蓄能约 1.2 秒后射出巨型等离子球：贯穿被它击毁的敌机，撞上打不穿的目标（或飞到尽头）时爆炸。爆发高、射速慢。' }
 });
@@ -74,16 +74,16 @@ Object.assign(WORKSHOP.data.arsenal, {
 // —— 新机体 ——
 SHIP_ORDER.push('sp5', 'es6', 'cv7', 'ms9');
 Object.assign(SHIPS_TEXT, {
-    sp5: { name: '火蜥', en: 'SP-5 SALAMANDER', role: '灼烧', color: '#ff5a36', tag: 'BURN',
+    sp5: { name: '火蜥', en: 'SP-5 SALAMANDER', role: '近战', color: '#ff5a36', tag: 'BURN',
            desc: '默认搭载喷火器与炎蝶，贴脸把一切点燃。外壳耐热，敢于近身缠斗。',
            passive: '耐热外壳', passiveDesc: '撞击伤害 -40%' },
-    es6: { name: '风暴', en: 'ES-6 TEMPEST', role: '雷电', color: '#6fb7ff', tag: 'SHOCK',
+    es6: { name: '风暴', en: 'ES-6 TEMPEST', role: '游击', color: '#6fb7ff', tag: 'SHOCK',
            desc: '电弧炮必中，配合光矛与 EMP 控场。机动好但耐久偏低，需要压近到半屏射程内。',
            passive: '过载线圈', passiveDesc: '所有电弧多跳 1 次' },
-    cv7: { name: '方舟', en: 'CV-7 CARRIER', role: '蜂群', color: '#2de0c8', tag: 'SWARM',
+    cv7: { name: '方舟', en: 'CV-7 CARRIER', role: '母舰', color: '#2de0c8', tag: 'SWARM',
            desc: '四组挂点共 6 架僚机，主炮偏弱、没有副武器。体型大、移动慢，靠舰载机群推进。',
            passive: '舰载甲板', passiveDesc: '僚机冷却 -15%' },
-    ms9: { name: '军火库', en: 'MS-9 ARSENAL', role: '军械', color: '#e05cff', tag: 'ORDN',
+    ms9: { name: '军火库', en: 'MS-9 ARSENAL', role: '炮艇', color: '#e05cff', tag: 'ORDN',
            desc: '三个独立的手动挂点，导弹、炸弹、磁轨轮番上阵。弹药库定时免费装填，算力充足时可以连续齐射。',
            passive: '弹药库', passiveDesc: '每 3.5 秒装填 1 发弹药（最多 5 发），1 发抵 1 PT；开局「军械强化」Lv.1' }
 });
