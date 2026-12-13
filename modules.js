@@ -31,20 +31,39 @@ const ITEM_TAGS = {
 // 前置条件（缺少对应武装时不会出现在黑市 / 补给协议里）
 // 「大型敌机」：基础血量 ≥ 150（按图鉴数值判定，不受难度与关卡血量倍率影响）
 function bigFoe(e) { if (!e) return false; const def = WORKSHOP.data.enemies[e.typeKey]; return def ? def.hp >= 150 : e.maxHp >= 150; }
+const OWN = id => !!player && (player.upgrades[id] || 0) > 0;
+const LO = k => (player && player.loadout && player.loadout[k]) || [];
+// 会造成伤害的僚机（DS-1 护盾 / MR-5 维修 / SH-3 诱饵不输出）
+const WING_HITTERS = ['as1', 'gt2', 'lz4', 'mn6', 'sn8', 'ob3', 'fl2', 'pnam', 'em5'];
 const REQ = {
     manual: () => Arsenal.manual.length > 0,
-    sub: () => !!player && (player.loadout.subweapon || []).length > 0,
-    wing: () => !!player && ((player.loadout.wingman || []).length > 0 || (player.upgrades.p_hive || 0) > 0),
+    // 副武器：TM-1 时滞不造成伤害，不算
+    sub: () => !!player && LO('subweapon').some(t => t !== 'tm1'),
+    wing: () => !!player && (LO('wingman').length > 0 || OWN('p_hive')),
+    wingDmg: () => !!player && (LO('wingman').some(t => WING_HITTERS.includes(t)) || OWN('p_hive')),
+    // 电弧来源：电弧炮 / 雷暴 TS-7 / 静默 EM-5 / 自带电弧的芯片
+    arcSrc: () => !!player && (player.loadout.primary === 'arc' || LO('subweapon').includes('ts7') || LO('wingman').includes('em5') ||
+        ['p_arcround', 'p_staticfield', 'p_stormcall'].some(OWN)),
+    // 爆炸来源：爆炸类副武器 / 僚机 / 主炮 / 模块，或会自己引发爆炸的芯片
+    blastSrc: () => !!player && (LO('subweapon').some(t => ['avenger', 'asr', 'cb5', 'flk', 'gw9', 'orb'].includes(t)) ||
+        LO('wingman').some(t => t === 'mn6' || t === 'pnam') || player.loadout.primary === 'charge' || player.eq('aoe') > 0 || player.eq('proto2') > 0 ||
+        ['p_detonate', 'p_chain', 'p_pyre', 'p_ionburst', 'p_reactive', 'p_nova', 'p_cluster'].some(OWN)),
+    // 爆炸范围：再加上 AS-1 蜂刺的撞击溅射
+    blastR: () => REQ.blastSrc() || LO('wingman').includes('as1'),
+    // 射速类：激光按固定节拍输出，只有侧翼 / 扇面子弹或浮游炮吃射速
+    rateUse: () => !!player && (!player.eq('laser') || ['p_sidearm', 'p_fanfire', 'p_hive'].some(OWN) || LO('wingman').includes('gt2')),
     as1: () => !!player && (player.loadout.wingman || []).includes('as1'),
     blastArms: () => !!player && (player.loadout.subweapon || []).some(t => ['avenger', 'asr', 'cb5'].includes(t)),
     graze: () => Mods.grazeGain() > 0,
     // 能让敌机进入燃烧状态的来源：凝固汽油 / 铝热剂 / 喷火器 / 炎蝶 / 余烬
-    burnSrc: () => !!player && ((player.upgrades.p_napalm || 0) > 0 || ((player.upgrades.p_thermite || 0) > 0 && (player.loadout.subweapon || []).length > 0) ||
-        player.loadout.primary === 'flame' || (player.loadout.wingman || []).includes('fl2') || player.eq('afterburn') > 0),
+    // 余烬只由子弹命中（或电弧炮 / 喷火器）点燃：开着激光时只有侧翼 / 扇面子弹能触发
+    burnSrc: () => !!player && (OWN('p_napalm') || (OWN('p_thermite') && REQ.sub()) ||
+        player.loadout.primary === 'flame' || LO('wingman').includes('fl2') ||
+        (player.eq('afterburn') > 0 && (!player.eq('laser') || OWN('p_sidearm') || OWN('p_fanfire')))),
     // 护甲来源：当前有护甲、机体自带、复合装甲、纳米编织
     armor: () => !!player && (player.armor > 0 || !!player.ship.startArmor || !!player.ship.restArmor || (player.upgrades.p_plating || 0) > 0 || (player.upgrades.p_nanoweave || 0) > 0),
-    // 跳弹只对主炮子弹生效：激光模块开启时不出现
-    bullets: () => !!player && !player.eq('laser')
+    // 跳弹只对主炮子弹生效：激光模块开启时，只有侧翼 / 扇面子弹还能弹射
+    bullets: () => !!player && (!player.eq('laser') || OWN('p_sidearm') || OWN('p_fanfire'))
 };
 
 // 战术芯片：r = 9×9 像素图标（# 主色 + 高光 - 暗部 o 副色）
@@ -67,16 +86,16 @@ const PERKS = [
       r: ['.......#+', '......#..', '.....#...', 'o...#....', '.o.#.....', '..#o.....', '.#..o....', '#....o...', '......o..'] },
     { id: 'p_hollow', name: '空尖弹', rarity: 'C', tags: ['BARRAGE'], max: 3, prices: [2, 3.5, 5], desc: '主炮伤害提升，弹体变大。', lv: n => `伤害 +${n * 8}% · 弹体 +${n * 10}%`,
       r: ['...+#+...', '..+#.#-..', '..#...#..', '..#...#..', '..#####..', '..#+++#..', '..#+++#..', '..#####..', '...---...'] },
-    { id: 'p_spin', name: '旋转枪管', rarity: 'E', tags: ['BARRAGE', 'OVER'], max: 2, prices: [4, 7], desc: '持续作战时射速逐渐提升，5 秒达到最大；受击后重置。', lv: n => `射速最高 +${[0, 20, 35][n]}%`,
+    { id: 'p_spin', name: '旋转枪管', rarity: 'E', tags: ['BARRAGE', 'OVER'], max: 2, prices: [4, 7], req: REQ.rateUse, desc: '持续作战时射速逐渐提升，5 秒达到最大；受击后重置。', lv: n => `射速最高 +${[0, 20, 35][n]}%`,
       r: ['..#####..', '.#+.#.+#.', '#..+#+..#', '#.##o##.#', '#+#ooo#+#', '#.##o##.#', '#..+#+..#', '.#+.#.+#.', '..#####..'] },
     { id: 'p_fanfire', name: '扇面齐射', rarity: 'E', tags: ['BARRAGE'], max: 2, prices: [5, 8], desc: '主炮每 8 轮齐射，额外向前方泼出一排扇形弹（每发 60% 伤害）。', lv: n => `${[0, 6, 10][n]} 发扇形弹`,
       r: ['o...o...o', '.#..#..#.', '..#.#.#..', '...###...', '....#....', '...+#-...', '..+###-..', '..#####..', '.........'] },
     // —— 爆破 ——
     { id: 'p_detonate', name: '殉爆', rarity: 'R', tags: ['BLAST'], max: 3, prices: [3, 5, 7], desc: '击毁敌机时有几率爆炸，波及周围敌机（主炮 ×3）。', lv: n => `殉爆几率 ${10 + n * 10}%`,
       r: ['#...+...#', '.#..#..#.', '..#+++#..', '.+++o+++.', '#+oo#oo+#', '.+++o+++.', '..#+++#..', '.#..#..#.', '#...-...#'] },
-    { id: 'p_shrapnel', name: '破片扩散', rarity: 'C', tags: ['BLAST'], max: 3, prices: [2, 3, 4.5], desc: '所有爆炸范围扩大；Lv.3 起爆炸会清除范围内的敌弹。', lv: n => `爆炸范围 +${n * 12}%${n >= 3 ? ' · 清除敌弹' : ''}`,
+    { id: 'p_shrapnel', name: '破片扩散', rarity: 'C', tags: ['BLAST'], max: 3, prices: [2, 3, 4.5], req: REQ.blastR, desc: '所有爆炸范围扩大；Lv.3 起爆炸会清除范围内的敌弹。', lv: n => `爆炸范围 +${n * 12}%${n >= 3 ? ' · 清除敌弹' : ''}`,
       r: ['+...#...+', '.-.....-.', '...###...', '#.#+++#.#', '..#+o+#..', '#.#+++#.#', '...###...', '.-.....-.', '+...#...+'] },
-    { id: 'p_demolition', name: '爆破专家', rarity: 'E', tags: ['BLAST', 'ORDN'], max: 3, prices: [4, 6, 8], desc: '爆炸类伤害提升：爆裂、导弹、火箭、核爆、坍缩、殉爆。', lv: n => `爆炸伤害 +${n * 15}%`,
+    { id: 'p_demolition', name: '爆破专家', rarity: 'E', tags: ['BLAST', 'ORDN'], max: 3, prices: [4, 6, 8], req: REQ.blastSrc, desc: '爆炸类伤害提升：爆裂、导弹、火箭、核爆、坍缩、殉爆。', lv: n => `爆炸伤害 +${n * 15}%`,
       r: ['......o..', '.....o.o.', '....#....', '..#####..', '.#+++++#.', '.#++++-#.', '.#+++--#.', '.#-----#.', '..#####..'] },
     { id: 'p_cluster', name: '集束弹头', rarity: 'E', tags: ['BLAST', 'ORDN'], max: 2, prices: [5, 8], req: REQ.blastArms, desc: '导弹、火箭与集束炸弹爆炸时抛出子弹头（每枚 35% 伤害）。需要这三类副武器之一。', lv: n => `子弹头 ×${n + 1}`,
       r: ['....+....', '...+#-...', '...###...', '...###...', '..o.#.o..', '.o..#..o.', 'o...o...o', '..o...o..', '.........'] },
@@ -85,7 +104,7 @@ const PERKS = [
     // —— 雷电 ——
     { id: 'p_arcround', name: '电弧弹头', rarity: 'R', tags: ['SHOCK'], max: 3, prices: [3, 5, 7], desc: '主炮命中时有几率放出电弧（主炮 ×1.2，跳跃 2 次）。', lv: n => `触发 ${4 + n * 3}%`,
       r: ['....+....', '...+#-...', '...#o#...', '...#o#...', '..o#o#...', '.o.###.o.', 'o...#...o', '...o.o...', '..o...o..'] },
-    { id: 'p_capacitor', name: '电容阵列', rarity: 'E', tags: ['SHOCK', 'ORDN'], max: 2, prices: [5, 8], desc: '所有电弧（含雷暴 TS-7）伤害提升，跳跃次数增加；Lv.2 起电弧会击碎目标周围的敌弹。', lv: n => `电弧 +${n * 30}% · 跳跃 +${n}${n >= 2 ? ' · 击碎敌弹' : ''}`,
+    { id: 'p_capacitor', name: '电容阵列', rarity: 'E', tags: ['SHOCK', 'ORDN'], max: 2, prices: [5, 8], req: REQ.arcSrc, desc: '所有电弧（含雷暴 TS-7）伤害提升，跳跃次数增加；Lv.2 起电弧会击碎目标周围的敌弹。', lv: n => `电弧 +${n * 30}% · 跳跃 +${n}${n >= 2 ? ' · 击碎敌弹' : ''}`,
       r: ['.#.#.#.#.', '#########', '#+++++++#', '#+#+#+#+#', '#+#+#+#+#', '#+++++++#', '#########', '..o...o..', '..o...o..'] },
     { id: 'p_staticfield', name: '静电力场', rarity: 'R', tags: ['SHOCK', 'BULWARK'], max: 3, prices: [3, 5, 7], desc: '每 0.75 秒电击机体附近的敌机，并击落 1 发敌弹。', lv: n => `电击 ${n} 个目标`,
       r: ['..o...o..', '.o.###.o.', '..#+++#..', '.#+#+#+#.', 'o#++o++#o', '.#+#+#+#.', '..#+++#..', '.o.###.o.', '..o...o..'] },
@@ -93,9 +112,9 @@ const PERKS = [
       r: ['.-#####-.', '-#+++++#-', '.-#####-.', '....#....', '...#.....', '....#....', '.....#...', '..o.#.o..', '.o.ooo.o.'] },
     { id: 'p_conductor', name: '导电涂层', rarity: 'C', tags: ['SHOCK', 'CRIT'], max: 3, prices: [2, 3, 4.5], desc: '暴击率提升；所有电弧都可以暴击。', lv: n => `暴击率 +${n * 3}%`,
       r: ['....#....', '...#+#...', '..#+o+#..', '...#o#...', '...#o#...', '...#o#...', '..##o##..', '.#+++++#.', '.#######.'] },
-    { id: 'p_ionburst', name: '离子爆裂', rarity: 'R', tags: ['SHOCK', 'BLAST'], max: 2, prices: [4, 6], desc: '被电弧击毁的敌机发生离子爆炸（主炮 ×2）。', lv: n => `爆炸半径 ${30 + n * 10}`,
+    { id: 'p_ionburst', name: '离子爆裂', rarity: 'R', tags: ['SHOCK', 'BLAST'], max: 2, prices: [4, 6], req: REQ.arcSrc, desc: '被电弧击毁的敌机发生离子爆炸（主炮 ×2）。', lv: n => `爆炸半径 ${30 + n * 10}`,
       r: ['o...#...o', '.o..#..o.', '..o+#+o..', '...#+#...', '####o####', '...#+#...', '..o+#+o..', '.o..#..o.', 'o...#...o'] },
-    { id: 'p_fork', name: '分叉闪电', rarity: 'E', tags: ['SHOCK'], max: 2, prices: [5, 8], desc: '被电弧击毁的敌机会再放出一道电弧（主炮 ×0.9），分叉出的电弧也能继续分叉。', lv: n => `最多分叉 ${n} 层`,
+    { id: 'p_fork', name: '分叉闪电', rarity: 'E', tags: ['SHOCK'], max: 2, prices: [5, 8], req: REQ.arcSrc, desc: '被电弧击毁的敌机会再放出一道电弧（主炮 ×0.9），分叉出的电弧也能继续分叉。', lv: n => `最多分叉 ${n} 层`,
       r: ['....#....', '...##....', '..##.....', '.#####...', '...#.#...', '..#...#..', '.o.....o.', 'o.......o', '.........'] },
     // —— 灼烧 ——
     { id: 'p_napalm', name: '凝固汽油', rarity: 'R', tags: ['BURN'], max: 3, prices: [3, 5, 7], desc: '主炮命中点燃敌机，持续造成伤害（不叠加，刷新时长）；所有燃烧伤害提升。', lv: n => `每秒 主炮 ×${[0, 0.25, 0.4, 0.55][n]} · 燃烧 +${n * 10}% · ${n >= 3 ? 4 : 3} 秒`,
@@ -115,13 +134,13 @@ const PERKS = [
     // —— 蜂群 ——
     { id: 'p_hive', name: '蜂巢扩编', rarity: 'E', tags: ['SWARM'], max: 2, prices: [6, 10], desc: '额外部署浮游炮 GT-2（不占挂点，跟随主炮射击）；Lv.2 起浮游炮子弹穿透 1 次。', lv: n => `浮游炮 +${n}${n >= 2 ? ' · 穿透' : ''}`,
       r: ['..#.#.#..', '.#+#+#+#.', '#+o#o#o+#', '.#+#+#+#.', '#+o#o#o+#', '.#+#+#+#.', '..#.#.#..', '.........', '.........'] },
-    { id: 'p_relay', name: '中继火控', rarity: 'R', tags: ['SWARM'], max: 3, prices: [3, 5, 7], req: REQ.wing, desc: '全部僚机伤害提升。', lv: n => `僚机伤害 +${n * 15}%`,
+    { id: 'p_relay', name: '中继火控', rarity: 'R', tags: ['SWARM'], max: 3, prices: [3, 5, 7], req: REQ.wingDmg, desc: '全部僚机伤害提升。', lv: n => `僚机伤害 +${n * 15}%`,
       r: ['....o....', '...o.o...', '..o.#.o..', '....#....', '...#+#...', '..#+++#..', '.#.#+#.#.', '#..#.#..#', '...#.#...'] },
     { id: 'p_recycle', name: '蜂刺回收', rarity: 'R', tags: ['SWARM', 'BLAST'], max: 2, prices: [3, 5], req: REQ.as1, desc: 'AS-1 蜂刺重新部署更快，撞击溅射更大。需要 AS-1。', lv: n => `部署 -${n * 30}% · 溅射 +${n * 30}%`,
       r: ['..####...', '.#....#..', '#..+#..#.', '#.+#+#.##', '#..#+#..#', '##.#+#.#.', '.#..#...#', '..#....#.', '...####..'] },
     { id: 'p_escort', name: '护卫阵列', rarity: 'R', tags: ['SWARM', 'BULWARK'], max: 2, prices: [3, 5], req: REQ.wing, desc: '每架僚机为机体提供减伤（最多计 4 架）。', lv: n => `每架 -${[0, 3, 5][n]}%`,
       r: ['#.......#', '+#.....#+', '.........', '...ooo...', '..o###o..', '..o#+#o..', '...o#o...', '+#.....#+', '#.......#'] },
-    { id: 'p_swarmlink', name: '蜂群意识', rarity: 'C', tags: ['SWARM', 'OVER'], max: 3, prices: [2, 3, 4], req: REQ.wing, desc: '僚机击毁敌机时回充超载能量。', lv: n => `每次 +${(n * 0.5).toFixed(1)} 能量`,
+    { id: 'p_swarmlink', name: '蜂群意识', rarity: 'C', tags: ['SWARM', 'OVER'], max: 3, prices: [2, 3, 4], req: REQ.wingDmg, desc: '僚机击毁敌机时回充超载能量。', lv: n => `每次 +${(n * 0.5).toFixed(1)} 能量`,
       r: ['.#.....#.', '#+#...#+#', '.#..o..#.', '...ooo...', '..o.o.o..', '...ooo...', '.#..o..#.', '#+#...#+#', '.#.....#.'] },
     // —— 军械 ——
     { id: 'p_autoloader', name: '自动装填', rarity: 'R', tags: ['ORDN'], max: 3, prices: [3, 5, 7], req: REQ.manual, desc: '手动武装冷却缩短；Lv.3 起发射消耗 -25%。', lv: n => `冷却 -${n * 8}%${n >= 3 ? ' · 消耗 -25%' : ''}`,
@@ -195,8 +214,8 @@ rebuildPools();
 
 const BLAST_TYPES = new Set(['mine', 'aoe', 'missile', 'rocket', 'nuke', 'well', 'p2', 'blast', 'flak', 'cluster', 'orbital']);
 const SUB_TYPES = new Set(['rfa', 'tesla', 'missile', 'rocket', 'rail', 'well', 'flak', 'cluster', 'orbital', 'blade', 'seeker']);
-const ZAP_TYPES = new Set(['zap', 'tesla']);   // 电弧：电弧炮 / 电弧类芯片 / EM-5 / 雷暴线圈
-const WING_CAUSES = new Set(['wingman', 'gt2', 'beam', 'mine', 'sn8', 'ob3', 'fl2', 'nuke']);   // 僚机造成的击杀
+const ZAP_TYPES = new Set(['zap', 'tesla', 'emp']);   // 电弧：电弧炮 / 电弧类芯片 / EM-5 / 雷暴线圈
+const WING_CAUSES = new Set(['wingman', 'gt2', 'beam', 'mine', 'sn8', 'ob3', 'fl2', 'nuke', 'emp']);   // 僚机造成的击杀
 
 const Mods = {
     count: {}, st: {}, inBlast: 0, curDepth: 0,
@@ -270,10 +289,15 @@ const Mods = {
         let m = 1 + L('p_execute') * 0.06;
         if (L('p_weakpoint')) m += (0.05 + L('p_weakpoint') * 0.05) * Math.min(1, cr * 3);
         m += cr * [0, 0.18, 0.3][L('p_fatal')];
-        if (L('p_napalm')) m += [0, 0.1, 0.15, 0.2][L('p_napalm')] * (1 + L('p_thermite') * 0.25);
-        if (L('p_napalm') || L('p_thermite')) m += L('p_incinerate') * 0.12;
+        if (L('p_napalm')) m += [0, 0.1, 0.15, 0.2][L('p_napalm')] * (1 + L('p_thermite') * 0.25 + L('p_napalm') * 0.1);
+        if (REQ.burnSrc()) m += L('p_incinerate') * 0.12;
         if (L('p_arcround')) m += (0.04 + L('p_arcround') * 0.03) * 1.2 * this.zapMul();
-        m += [0, 0.2, 0.25, 0.35][L('p_sidearm')] + [0, 0.06, 0.1][L('p_lethal')] + [0, 0.12, 0.2][L('p_fanfire')];
+        m += [0, 0.2, 0.25, 0.35][L('p_sidearm')] + [0, 0.12, 0.2][L('p_fanfire')];
+        if (L('p_lethal') && player) {
+            // 每 N 次攻击一次「必暴 ×1.5」，相对期望暴击的增益
+            const cd = player.critDamage, avg = 1 + cr * (cd - 1);
+            m += (cd * 1.5 - avg) / avg / (L('p_lethal') >= 2 ? 5 : 8);
+        }
         if (L('p_stormcall')) m += 0.15 * this.zapMul();
         if (L('p_nova')) m += 0.05;
         return m;

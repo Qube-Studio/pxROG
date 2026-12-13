@@ -537,7 +537,7 @@ class EmpDrone {
             if (!e.active || e.hp <= 0 || (e.x - this.x) ** 2 + (e.y - this.y) ** 2 > (r + e.w * e.scale / 2) ** 2) continue;
             e.stunT = frameCount + Math.round((e.isBoss ? A.bossStun : A.stun) * Math.min(1.5, eff));
             e.vulnT = Math.max(e.vulnT || 0, frameCount + A.vulnT); e.vulnAmt = Math.max(e.vulnAmt || 0, A.vuln);
-            e.takeDamage(A.dmg * eff * Arsenal.wingShare(), true, false, 'zap');
+            e.takeDamage(A.dmg * eff * Arsenal.wingShare(), true, false, 'emp');
         }
         for (const b of enemyBullets) if (b.active && (b.x - this.x) ** 2 + (b.y - this.y) ** 2 < r * r) b.hurt(999);
         effects.push(new RingFX(this.x, this.y, r, '#6fb7ff', 22, 4));

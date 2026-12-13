@@ -716,7 +716,7 @@ class PnamDrone {
     small() {
         const A = WORKSHOP.data.arsenal.pnam;
         this.active = false;
-        for (const e of enemies) if (e.active && (e.x - this.x) ** 2 + (e.y - this.y) ** 2 < A.smallR * A.smallR) e.takeDamage(A.smallDmg * Arsenal.wingShare(), true, false, 'aoe');
+        for (const e of enemies) if (e.active && (e.x - this.x) ** 2 + (e.y - this.y) ** 2 < A.smallR * A.smallR) e.takeDamage(A.smallDmg * Arsenal.wingShare(), true, false, 'nuke');
         createExplosion(this.x, this.y, '#ff9a3c', 14); sfx('explodeS');
     }
     nuke() {

@@ -460,7 +460,7 @@ function endlessPressure() {
     return c && c.mode === 'endless' ? 1 + Math.max(0, gameTimeSeconds - 180) / 600 * 0.6 : 1;
 }
 // 伤害数字颜色（按伤害来源）
-const DMG_COLORS = { tesla: '#a8f7ff', ob3: '#e4c2ff', fl2: '#ff9a3c', mine: '#ff9a3c', beam: '#a8f7ff', charge: '#7df9ff', sn8: '#3dff8a', burn: '#ff7a3c', blast: '#ffb36b', cluster: '#ffb36b', flak: '#ffc58a', blade: '#e4c2ff', orbital: '#ffffff', seeker: '#ffe08a', flame: '#ff9a3c', laser: '#00e5ff', aoe: '#ff9a3c', zap: '#a8f7ff', rail: '#7df9ff', nuke: '#fff3b0', missile: '#e4c2ff', rocket: '#ff9aaf', wingman: '#ffe08a', gt2: '#ffe08a', rfa: '#ffc58a', well: '#c9a2ff' };
+const DMG_COLORS = { emp: '#6fb7ff', tesla: '#a8f7ff', ob3: '#e4c2ff', fl2: '#ff9a3c', mine: '#ff9a3c', beam: '#a8f7ff', charge: '#7df9ff', sn8: '#3dff8a', burn: '#ff7a3c', blast: '#ffb36b', cluster: '#ffb36b', flak: '#ffc58a', blade: '#e4c2ff', orbital: '#ffffff', seeker: '#ffe08a', flame: '#ff9a3c', laser: '#00e5ff', aoe: '#ff9a3c', zap: '#a8f7ff', rail: '#7df9ff', nuke: '#fff3b0', missile: '#e4c2ff', rocket: '#ff9aaf', wingman: '#ffe08a', gt2: '#ffe08a', rfa: '#ffc58a', well: '#c9a2ff' };
 
 class BaseEnemy {
     constructor(x, y, sprite, hpRaw, weight, particleColor) {
