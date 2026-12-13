@@ -602,6 +602,7 @@ const UI = {
         return h;
     },
     cardHTML(opt, i, locked) {
+        if (!opt.soldOut && typeof atMaxLevel === 'function' && atMaxLevel(opt)) opt = { soldOut: true, maxed: true, id: opt.id, name: opt.name, rarity: opt.rarity };
         if (opt.soldOut) return `<div class="card sold r-${opt.rarity || 'C'}"><div class="card-icon">${icon(opt.id || 'chip')}</div><div class="card-main"><b class="card-name">${esc(opt.name || '')}</b><div class="card-desc">本栏商品已成交</div></div><div class="card-side"></div></div>`;
         const r = RARITY[opt.rarity] || RARITY.C, lvNow = this.itemLevel(opt), next = lvNow + 1;
         const cost = getShopCost(opt), can = player.pt >= cost, pinned = taggedItemId === opt.id;

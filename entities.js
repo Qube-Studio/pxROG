@@ -70,7 +70,7 @@ class Player {
             base += [0, 2, 5, 9][t.atk_dmg || 0];
             if (this.eq('high_explosive')) inc += this.eq('high_explosive') * 0.20;
             if (this.eq('homing')) inc += -0.4 + (this.eq('homing') - 1) * 0.15;
-            if (this.eq('spread')) inc += -0.2 + (this.eq('spread') - 1) * 0.05;
+            if (this.eq('spread')) inc += SPREAD_PEN[Math.min(4, this.eq('spread'))];
             inc += Mods.dmgInc();
         }
         if (statName === 'fireRate') {

@@ -435,15 +435,16 @@ window.spawnEnemyByType = function (type, x, options = {}) {
     if (type.startsWith('Formation_')) {
         const form = WORKSHOP.formations[type.replace('Formation_', '')];
         if (!form) return;
-        const cx = clamp(x, 80, width - 80);
+        const cx = clamp(x, 80, width - 80), members = [];
         form.forEach(en => {
-            window.spawnEnemyByType(en.type, cx + (en.x || 0), {
+            const m = window.spawnEnemyByType(en.type, cx + (en.x || 0), {
                 forceHeal: en.forceHeal || forceHeal, forceBattery: en.forceBattery || forceBat,
                 speedOverride: en.speed || speedOver, y: (options.y !== undefined ? options.y : -40) + (en.y || 0),
                 isDumbFire: en.isDumbFire || isDF, fireInterval: en.fireInterval || fireInt, side: en.side
             });
+            if (m) members.push(m);
         });
-        return;
+        return members;   // 编队返回成员数组（导演按一次购买计费）
     }
     const y = options.y !== undefined ? options.y : -40;
     let e = null;
@@ -507,12 +508,16 @@ function updateRhythmClock() {
 }
 
 // —— 无尽导演（还原初代「导演点数」系统）——
+// 构筑强度：用完整火力评估（主炮、芯片、科技、僚机、副武器都算）相对出击时的倍率，每秒更新一次
 function getPlayerPowerScore() {
-    if (!player) return 0;
-    let p = (player.getStat('damage') - player.baseStats.damage) * 0.2;
-    if (player.eq('spread')) p += 5; if (player.eq('laser')) p += 10; if (player.eq('burst_core')) p += 3;
-    p += (player.upgrades.wingman || 0) * 2 + (player.upgrades.arms_up || 0) * 2 + player.eq('aoe') * 2;
-    return isNaN(p) ? 0 : Math.max(0, p);
+    if (!player || !director) return 0;
+    const k = getCassette().director.powerK ?? 6;
+    return Math.max(0, (Math.min(director.fp || 1, 40) - 1) * k);
+}
+// 强构筑加固：火力超过出厂 hpPivot 倍后，新派出的敌机血量 × (火力 / hpPivot)^hpExp（弱构筑不受影响）
+function endlessHpMul() {
+    const c = getCassette().director, f = director ? director.fp || 1 : 1, piv = c.hpPivot ?? 3;
+    return f > piv ? Math.pow(f / piv, c.hpExp ?? 0.5) : 1;
 }
 
 const ENDLESS_BOSSES = [1, 2, 3, 4];
@@ -528,6 +533,9 @@ function updateEndlessDirector() {
             d.points += 20;
             EventBus.emit('WAVE_STARTED', { name: '补给波次', en: 'SUPPLY DROP', color: '#3dff8a', isToast: true, kicker: 'DIRECTOR', sub: '导演介入：抓紧修复' });
         }
+        d.fp = player && !player.demo && typeof firepowerRatio === 'function' ? clamp(firepowerRatio(), 1, 40) : 1;
+        const hm = endlessHpMul();
+        if (hm >= (d.hpNote || 1) + 0.25) { d.hpNote = hm; showSystemMessage(`>> 导演评估火力：新敌机装甲 +${Math.round((hm - 1) * 100)}%`, '#b45cff'); }
         d.score = 1 + Math.pow(gameTimeSeconds / 60, 1.5) * 0.4 + getPlayerPowerScore() * 0.04;
         if (!isBossSpawned && gameTimeSeconds >= d.nextBoss) {
             d.bossTier++;
@@ -574,7 +582,7 @@ function updateEndlessDirector() {
 function spawnDirectorGroup(type) {
     const x = rnd(30, width - 30), bx = clamp(x, 80, width - 80);
     const out = [];
-    const S = (t, xx, o) => { const e = window.spawnEnemyByType(t, xx, o || {}); if (e) out.push(e); return e; };
+    const S = (t, xx, o) => { const e = window.spawnEnemyByType(t, xx, o || {}); if (Array.isArray(e)) out.push(...e); else if (e) out.push(e); return e; };
     switch (type) {
         case 'LocatorSwarm': {
             const f = Math.floor(Math.random() * 3), sp = 1.6 + Math.random() * 0.4;
@@ -592,11 +600,13 @@ function spawnDirectorGroup(type) {
         default: {
             const side = type.startsWith('Wanderer') ? (Math.random() < 0.15 ? (Math.random() < 0.5 ? 'left' : 'right') : null) : undefined;
             const e = S(type, x, side !== undefined ? { side } : {});
-            if (e && gameTimeSeconds > 90 && e.weight >= 3 && Math.random() < 0.04 && !type.includes('Swarm') && !e.noElite) e.makeElite();
+            if (e && !Array.isArray(e) && gameTimeSeconds > 90 && e.weight >= 3 && Math.random() < 0.04 && !type.includes('Swarm') && !e.noElite) e.makeElite();
         }
     }
     // 编队按一次购买计价：成员掉落按人头分摊（n 架共拿约 2n/(n+1) 份）
     if (out.length > 1) for (const e of out) e.ptShare = 2 / (out.length + 1);
+    const hm = endlessHpMul();
+    if (hm > 1) for (const e of out) { e.hp *= hm; e.maxHp *= hm; }
     return out.length;
 }
 
@@ -673,6 +683,10 @@ function itemAllowed(item, ignoreUnlock) {
     if (item.type === 'equip') { const e = player.equipment[item.id]; return !e || !e.owned || e.level < item.max; }
     return item.max >= 999 || (player.upgrades[item.id] || 0) < item.max;
 }
+function atMaxLevel(item) {
+    if (item.type === 'equip') { const e = player.equipment[item.id]; return !!(e && e.owned && e.level >= item.max); }
+    return item.max < 999 && (player.upgrades[item.id] || 0) >= (item.max || 1);
+}
 function getWeightedRandomItem(excludeIds) {
     const avail = upgradePool.filter(it => !excludeIds.includes(it.id) && itemAllowed(it));
     if (!avail.length) return null;
@@ -734,6 +748,7 @@ function buyShopItem(index) {
     const opt = currentShopItems[index];
     if (!opt || opt.soldOut || !player) return;
     if (shopLocked()) { denyBuy(); return; }
+    if (atMaxLevel(opt)) { currentShopItems[index] = { soldOut: true, id: opt.id, name: opt.name, rarity: opt.rarity }; denyBuy(); showSystemMessage('>> 该项已达等级上限', '#ff9a3c'); UI.renderTerminal(); return; }
     const cost = getShopCost(opt);
     if (player.pt < cost) { denyBuy(); return; }
     spend(cost);
@@ -1197,7 +1212,7 @@ function resetWorld() {
     endingState = 'none'; endingTimer = 0; shakeTimer = 0; hitStopFrames = 0; flashAlpha = 0; damageVignette = 0;
     isBossSpawned = false; bossRef = null; specialKamikazeMisses = 0; levelHpMultiplier = 1;
     shopInflation = 0; currentShopItems = []; taggedItemId = null;
-    Mods.reset(); Bestiary.reset(); Draft.pending = 0; Draft.at = 0;
+    Mods.reset(); Bestiary.reset(); Draft.pending = 0; Draft.at = 0; Draft.q = []; Draft.cur = null;
     stats = newStats(); uiOffsets = newOffsets(); director = null; rhythm = null; sectionName = null;
     wasSkillFull = false;
 }

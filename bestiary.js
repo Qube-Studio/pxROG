@@ -18,7 +18,7 @@ Object.assign(WORKSHOP.data.enemies, {
     "Aegis":        { hp: 110, weight: 14,  unlockTime: 120,  role: 'support',  leak: 4 },
     "Phantom":      { hp: 60,  weight: 13,  unlockTime: 130,  role: 'special',  leak: 3, ptw: 18 },
     "Bomber":       { hp: 260, weight: 26,  unlockTime: 140,  role: 'tank',     leak: 8 },
-    "Carrier":      { hp: 700, weight: 60,  unlockTime: 240,  role: 'miniboss', leak: 12, ptw: 100 }
+    "Carrier":      { hp: 700, weight: 60,  unlockTime: 240,  role: 'miniboss', leak: 12, ptw: 85 }
 });
 // 行为参数（帧 = 1/60 秒）
 WORKSHOP.data.bestiary = {
@@ -30,7 +30,7 @@ WORKSHOP.data.bestiary = {
     aegis:   { r: 92, dr: 0.55, carrierMul: 0.7, stay: 1080 },
     phantom: { visible: 140, fade: 18, shots: 3, cycles: 3 },
     bomber:  { every: 84, fuse: 54, frags: 8, speed: 0.75, exit: 1.5 },
-    carrier: { launch: 130, fan: 160, life: 1500, ram: 28, dartPtw: 1 },
+    carrier: { launch: 130, fan: 160, life: 1500, ram: 28, dartPtw: 1, maxDarts: 6 },
     forge:   { hpMul: 1.25, pool: 160, poolR: 30, poolDmg: 12, wallGap: 66, wallRows: 6 },
     weaver:  { hpMul: 1.3, warn: 66, beam: 34, strandDmg: 20, needleDmg: 16 }
 };
@@ -775,7 +775,7 @@ class Carrier extends BaseEnemy {
             const d = new Dart(this.x + (i - (n - 1) / 2) * 16, this.y + this.h * 0.35, currentDifficulty >= 3);
             d.ang = Math.PI / 2 + (i - (n - 1) / 2) * 0.35;
             // 舰载机：不出补给变种、只给少量算力（算力集中在航母本体）
-            d.noVariant = true; d.noElite = true; d.ptw = BX().carrier.dartPtw;
+            d.noVariant = true; d.noElite = true; d.ptw = BX().carrier.dartPtw; d.mother = this;
             enemies.push(d);
         }
         this.hatch = 16; sfx('launch', { x: this.x });
@@ -789,8 +789,8 @@ class Carrier extends BaseEnemy {
             this.y += (this.ty + Math.sin(this.age * 0.02) * 6 - this.y) * 0.05;
             if (bxCanFire()) {
                 if (--this.launchT <= 0) {
-                    const crowd = enemies.reduce((n, e) => n + (e.active && !e.isDecor ? 1 : 0), 0) >= DIFF_CONFIG[currentDifficulty].maxEnemies;
-                    if (this.age < C.life * 0.75 && !crowd) this.launch(2);
+                    const mine = enemies.reduce((n, e) => n + (e.active && e.mother === this ? 1 : 0), 0);
+                    if (this.age < C.life * 0.75 && mine < (C.maxDarts || 6)) this.launch(2);
                     this.launchT = Math.round(C.launch * bxFireScale());
                 }
                 if (--this.fanT <= 0) {

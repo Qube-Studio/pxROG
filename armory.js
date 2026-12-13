@@ -11,7 +11,7 @@ Object.assign(PRIMARY_TYPES, {
     wave:    { code: 'WV-1', name: '波动炮', color: '#b45cff', slots: 1, tag: 'BARRAGE', no: ['laser', 'pulse', 'homing'],
                desc: '左右摆动的波动弹，扫过一整片区域并穿透 1 个目标。散弹模组增加波束（双螺旋）。' },
     arc:     { code: 'AC-7', name: '电弧炮', color: '#6fb7ff', slots: 1, tag: 'SHOCK', no: ['laser', 'pulse', 'pierce', 'homing', 'spread', 'p_ricochet'],
-               desc: '自动锁定前方最近的敌机放电，必定命中并跳跃到附近敌机；射程约半屏。伤害按电弧结算。' },
+               desc: '自动锁定前方最近的敌机放电（射程内有 Boss 时先打 Boss），必定命中并跳跃到附近敌机；射程约半屏。伤害按电弧结算。' },
     flame:   { code: 'FL-9', name: '喷火器', color: '#ff5a36', slots: 1, tag: 'BURN', no: ['laser', 'pulse', 'pierce', 'homing', 'spread', 'p_ricochet'],
                desc: '持续喷射火焰，灼烧锥形范围内的所有敌机并点燃它们，还能烧掉部分敌弹；射程很短，需要贴近。' },
     needle:  { code: 'NX-2', name: '针刺', color: '#ff6b8b', slots: 1, tag: 'CRIT', no: ['laser', 'pulse'],
@@ -697,7 +697,7 @@ const Armory = {
                     // Boss 在射程内时首跳优先打 Boss（按机体下沿量距离），再由跳跃带到附近的杂兵
                     let tg = null, bd = P.range * P.range, boss = null;
                     for (const e of enemies) {
-                        if (!onField(e)) continue;
+                        if (!onField(e) || (e.isBoss && (e.locked || e.immune > 0))) continue;
                         const dy = oy - (e.isBoss ? e.y + e.h * e.scale * 0.4 : e.y), dx = e.x - ox;
                         if (dy < -10 || Math.abs(dx) > dy * 0.9 + 40 + (e.isBoss ? e.w * e.scale * 0.4 : 0)) continue;
                         const q = dx * dx + dy * dy;

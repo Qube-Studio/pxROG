@@ -67,6 +67,7 @@ const REQ = {
 };
 
 // 战术芯片：r = 9×9 像素图标（# 主色 + 高光 - 暗部 o 副色）
+const PERK_CAP = {};   // 芯片内建等级上限（PERKS 定义后填入）
 const PERKS = [
     // —— 暴击 ——
     { id: 'p_execute', name: '处决协议', rarity: 'R', tags: ['CRIT'], max: 3, prices: [3, 5, 7], desc: '对耐久低于 30% 的敌机伤害提升（含 Boss）。', lv: n => `斩杀伤害 +${n * 20}%`,
@@ -203,13 +204,14 @@ const PERKS = [
 TYPE_TAGS.perk = '芯片';
 baseUpgradePool.forEach(it => { if (ITEM_TAGS[it.id]) it.tags = ITEM_TAGS[it.id]; });
 PERKS.forEach(p => {
+    PERK_CAP[p.id] = p.max;
     const T = TAGS[p.tags[0]], T2 = p.tags[1] ? TAGS[p.tags[1]] : null;
     ICONS[p.id] = { c: { '#': T.color, '+': T.hi, '-': T.lo, 'o': T2 ? T2.color : PAL.W }, r: p.r };
-    baseUpgradePool.push({ id: p.id, type: 'perk', name: p.name, rarity: p.rarity, tags: p.tags, desc: p.desc, lv: p.lv, req: p.req });
+    baseUpgradePool.push({ id: p.id, type: 'perk', name: p.name, rarity: p.rarity, tags: p.tags, desc: p.desc, lv: p.lv, req: p.req, cap: p.max });
     if (!WORKSHOP.data.items[p.id]) WORKSHOP.data.items[p.id] = { prices: p.prices, max: p.max };
 });
 // 工坊：芯片系统可调参数
-WORKSHOP.data.modules = { draftEveryRest: 2, endlessDraftEvery: 100, draftSkipPT: 4, draftRerollPT: 2, shopTagBias: 0.25, interestRate: 0.08, shopPerkWeight: 0.5 };
+WORKSHOP.data.modules = { draftEveryRest: 2, endlessDraftEvery: 100, draftSkipPT: 3, draftRerollPT: 2, shopTagBias: 0.25, interestRate: 0.08, shopPerkWeight: 0.5 };
 rebuildPools();
 
 const BLAST_TYPES = new Set(['mine', 'aoe', 'missile', 'rocket', 'nuke', 'well', 'p2', 'blast', 'flak', 'cluster', 'orbital']);
@@ -224,7 +226,7 @@ const Mods = {
         this.st = { volley: 0, bullets: 0, kills: 0, spin: 0, adren: 0, adrenT: 0, staticT: 0, grazeN: 0, goldT: 0, healBudget: 1.5, lastStand: 0, freeRefresh: 0, arcSfx: 0, blastSfx: 0, reactT: 0 };
     },
     on() { return !!player && !player.demo && !isAttract; },
-    lv(id) { return (player && player.upgrades[id]) || 0; },
+    lv(id) { const n = (player && player.upgrades[id]) || 0, c = PERK_CAP[id]; return c && n > c ? c : n; },
     // 重新统计内部标签（只用于暗中加权；购买 / 装配 / 选取后调用）
     refresh() {
         if (!player) return;
@@ -622,9 +624,10 @@ Mods.reset();
 // ═════ 补给协议：三选一 ═════
 const DRAFT_RARITY = { C: 40, R: 35, E: 18, L: 7 };
 const Draft = {
-    opts: [], pending: 0, at: 0, rerolled: false, reason: '', openT: 0,
+    opts: [], pending: 0, at: 0, rerolled: false, reason: '', openT: 0, q: [], cur: null,
     // 打开后 0.45 秒内忽略输入，防止战斗中的按键误选
     ready() { return performance.now() - this.openT > 450; },
+    notMaxed(it) { return (player.upgrades[it.id] || 0) < (it.max || 1); },
     eligible(it) {
         if (it.type !== 'perk') return false;
         const PT = PRIMARY_TYPES[player.loadout.primary];
@@ -634,6 +637,9 @@ const Draft = {
     },
     queue(reason, delay = 70) {
         if (!player || isAttract || player.demo || getCassette().mode === 'rhythm') return;
+        // 选项在排队这一刻就抽好，每次补给用一条独立随机流：之后卸装备、刷黑市都改变不了它，读档也只会复现同一组
+        const rand = makeRand((econRand() * 4294967296) >>> 0);
+        this.q.push({ rand, opts: this.roll(rand) });
         this.pending++; this.reason = reason || ''; this.at = Math.max(this.at, frameCount + delay);
     },
     poll() {
@@ -641,24 +647,29 @@ const Draft = {
         this.pending--;
         this.open();
     },
-    weighted(list) {
+    weighted(list, rand) {
         const w = it => (DRAFT_RARITY[it.rarity] || 10) * (1 + 0.5 * it.tags.reduce((s, t) => s + Math.min(4, Mods.count[t] || 0), 0)) * ((player.upgrades[it.id] || 0) > 0 ? 1.3 : 1);
-        let roll = econRand() * list.reduce((s, it) => s + w(it), 0);
+        let roll = rand() * list.reduce((s, it) => s + w(it), 0);
         for (const it of list) { roll -= w(it); if (roll <= 0) return it; }
         return list[list.length - 1];
     },
-    roll() {
+    // keep：沿用的选项（已满级的被剔除后用同一条随机流补位）
+    roll(rand, keep = []) {
         const n = player.ship.draftN || 3;
         const pool = upgradePool.filter(it => this.eligible(it));
-        const out = [];
+        const out = keep.slice();
         const top = Mods.ranked()[0];
-        if (top) { const c = pool.filter(it => it.tags.includes(top)); if (c.length) out.push(this.weighted(c)); }
-        while (out.length < n) { const rest = pool.filter(it => !out.includes(it)); if (!rest.length) break; out.push(this.weighted(rest)); }
-        for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(econRand() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; }
-        this.opts = out;
+        if (top && !out.length) { const c = pool.filter(it => it.tags.includes(top)); if (c.length) out.push(this.weighted(c, rand)); }
+        while (out.length < n) { const rest = pool.filter(it => !out.includes(it)); if (!rest.length) break; out.push(this.weighted(rest, rand)); }
+        if (!keep.length) for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; }
+        return out;
     },
     open() {
-        this.roll();
+        const d = this.q.shift();
+        if (!d) return;
+        this.cur = d;
+        const still = d.opts.filter(it => this.notMaxed(it));
+        this.opts = still.length < d.opts.length ? this.roll(d.rand, still) : still;
         if (!this.opts.length) return;
         this.rerolled = false; this.openT = performance.now(); UI.draftSel = 0;
         gameState = 'DRAFT';
@@ -667,11 +678,12 @@ const Draft = {
         UI.showDraft();
         UI.clearHint();
     },
-    skipPT() { return Math.round(((WORKSHOP.data.modules || {}).draftSkipPT ?? 4) * DIFF_CONFIG[currentDifficulty].ptMod * 10) / 10; },
+    skipPT() { return Math.round(((WORKSHOP.data.modules || {}).draftSkipPT ?? 3) * DIFF_CONFIG[currentDifficulty].ptMod * 10) / 10; },
     rerollPT() { return (WORKSHOP.data.modules || {}).draftRerollPT ?? 2; },
     pick(i) {
         const it = this.opts[i];
         if (!it || gameState !== 'DRAFT') return;
+        if (!this.notMaxed(it)) { this.opts = this.roll(this.cur ? this.cur.rand : econRand, this.opts.filter(o => this.notMaxed(o))); UI.showDraft(); return; }
         const n = player.upgrades[it.id] = (player.upgrades[it.id] || 0) + 1;
         stats.drafts = (stats.drafts || 0) + 1;
         sfx(it.rarity === 'L' || it.rarity === 'E' ? 'rare' : 'pick');
@@ -693,7 +705,7 @@ const Draft = {
         const c = this.rerollPT();
         if (player.pt + 1e-6 < c) { denyBuy(); return; }
         spend(c); this.rerolled = true; this.openT = performance.now() - 250;
-        this.roll(); sfx('refresh'); UI.showDraft();
+        this.opts = this.roll(this.cur.rand); sfx('refresh'); UI.showDraft();
     },
     close() {
         gameState = 'PLAYING';

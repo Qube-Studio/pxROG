@@ -72,9 +72,9 @@ window.WORKSHOP = {
 
         // prices = 第 1 / 2 / 3… 级价格；unlockTime（秒）/ unlockPT（累计花费）控制黑市出现时机
         items: {
-            "high_explosive": { prices: [3, 5, 8, 11, 14], max: 5 },
-            "burst_core":     { prices: [4, 9, 15], max: 3 },
-            "spread":         { prices: [3, 6, 9, 16], max: 4 },
+            "high_explosive": { prices: [3, 5, 7, 9, 11], max: 5 },
+            "burst_core":     { prices: [5, 11, 17], max: 3 },
+            "spread":         { prices: [3, 6, 9, 10], max: 4 },
             "pierce":         { prices: [2.5, 3.7, 4.5], max: 3, unlockTime: 40, unlockPT: 4 },
             "homing":         { prices: [3, 4, 5], max: 3, unlockTime: 40, unlockPT: 5 },
             "pulse":          { prices: [2.5, 4, 4.5], max: 3, unlockTime: 40, unlockPT: 4 },
@@ -707,7 +707,8 @@ window.WORKSHOP = {
             name: "无尽深空 · 导演模式", short: "无尽深空", mode: 'endless', track: 'bgm',
             shopItems: 'ALL',
             // 初代「导演点数」系统：预算随时间与玩家强度增长
-            director: { rate: 1.0, bossEvery: 150, supplyChance: 0.05, maxPurchasesPerTick: 2 }
+            // powerK：火力倍率折算威胁的系数；hpPivot / hpExp：火力超过出厂 hpPivot 倍后，新敌机血量 × (火力 / hpPivot)^hpExp
+            director: { rate: 1.0, bossEvery: 150, supplyChance: 0.05, maxPurchasesPerTick: 2, powerK: 6, hpPivot: 3, hpExp: 0.5 }
         },
 
         'debug': {
