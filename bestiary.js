@@ -6,17 +6,17 @@
 // ═══════════════════ 数据 ═══════════════════
 // role: child = 只由其他敌机生成，导演不会单独购买
 Object.assign(WORKSHOP.data.enemies, {
-    "Dart":         { hp: 12,  weight: 2,   unlockTime: 40,   role: 'fodder',   leak: 2 },
-    "DartSwarm":    { hp: 20,  weight: 9,   unlockTime: 80,   role: 'swarm',    leak: 2 },
+    "Dart":         { hp: 12,  weight: 2,   unlockTime: 40,   role: 'fodder',   leak: 2, ptw: 3 },
+    "DartSwarm":    { hp: 20,  weight: 9,   unlockTime: 80,   role: 'swarm',    leak: 2, ptw: 5 },
     "Fission":      { hp: 70,  weight: 9,   unlockTime: 60,   role: 'special',  leak: 3 },
-    "FissionSwarm": { hp: 110, weight: 18,  unlockTime: 150,  role: 'swarm',    leak: 4 },
+    "FissionSwarm": { hp: 110, weight: 18,  unlockTime: 150,  role: 'swarm',    leak: 4, ptw: 15 },
     "Shard":        { hp: 14,  weight: 1,   unlockTime: 9999, role: 'child',    leak: 1 },
-    "Lancer":       { hp: 55,  weight: 14,  unlockTime: 90,   role: 'elite',    leak: 0 },
+    "Lancer":       { hp: 55,  weight: 14,  unlockTime: 90,   role: 'elite',    leak: 0, ptw: 18 },
     "Layer":        { hp: 90,  weight: 13,  unlockTime: 100,  role: 'special',  leak: 0 },
     "Mine":         { hp: 8,   weight: 0.3, unlockTime: 9999, role: 'child',    leak: 0 },
     "Mender":       { hp: 70,  weight: 12,  unlockTime: 110,  role: 'support',  leak: 3 },
     "Aegis":        { hp: 110, weight: 14,  unlockTime: 120,  role: 'support',  leak: 4 },
-    "Phantom":      { hp: 60,  weight: 13,  unlockTime: 130,  role: 'special',  leak: 3 },
+    "Phantom":      { hp: 60,  weight: 13,  unlockTime: 130,  role: 'special',  leak: 3, ptw: 18 },
     "Bomber":       { hp: 260, weight: 26,  unlockTime: 140,  role: 'tank',     leak: 8 },
     "Carrier":      { hp: 700, weight: 60,  unlockTime: 240,  role: 'miniboss', leak: 12 }
 });
@@ -758,7 +758,7 @@ class Carrier extends BaseEnemy {
     launch(n) {
         for (let i = 0; i < n; i++) {
             const d = new Dart(this.x + (i - (n - 1) / 2) * 16, this.y + this.h * 0.35, currentDifficulty >= 3);
-            d.ang = Math.PI / 2 + (i - (n - 1) / 2) * 0.35; d.isBossMinion = true;
+            d.ang = Math.PI / 2 + (i - (n - 1) / 2) * 0.35;
             enemies.push(d);
         }
         this.hatch = 16; sfx('launch', { x: this.x });

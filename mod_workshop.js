@@ -7,7 +7,7 @@ window.WORKSHOP = {
     data: {
         physics: { hp_bounce_force: 0.6, hp_damping: 0.65, skill_vibrate_force: 18, dmg_text_player_speed_x: 3, dmg_text_player_speed_y: -4, dmg_text_player_gravity: 0.25, player_follow: 0.32, key_speed: 5.2, focus_speed: 2.4 },
         scaling: { hpDiv: 100, hpPow: 1.2, hpMul: 0.4 },
-        economy: { pt_per_weight: 0.16, inflation_growth: 5.0, refresh_inflation: 5.0, cooling_rate: 0.4, refresh_cost: 1.0, combo_reward_every: 40, combo_reward_base: 1.0, combo_reward_step: 0.5, kill_energy: 1, crystal_pt: 1.5 },
+        economy: { pt_per_weight: 0.16, elite_base: 2.5, elite_mul: 4, elite_cap: 14, inflation_growth: 5.0, refresh_inflation: 5.0, cooling_rate: 0.4, refresh_cost: 1.0, combo_reward_every: 40, combo_reward_base: 1.0, combo_reward_step: 0.5, kill_energy: 1, crystal_pt: 1.5 },
 
         // 机体：speed = 移动速度倍率；fireRate = 主炮间隔（帧）；dmgMul = 主炮单发伤害倍率；shootSlots = 主炮路数
         // wingmanGroups / subweaponGroups：每组的挂点数，同组同型号、同目标
@@ -52,14 +52,14 @@ window.WORKSHOP = {
             "Locator":        { hp: 18,  weight: 1,  unlockTime: 0,   role: 'fodder',  leak: 3 },
             "WandererLow":    { hp: 30,  weight: 3,  unlockTime: 5,   role: 'fodder',  leak: 3 },
             "Kamikaze":       { hp: 24,  weight: 4,  unlockTime: 20,  role: 'special', leak: 2 },
-            "LocatorSwarm":   { hp: 36,  weight: 6,  unlockTime: 20,  role: 'swarm',   leak: 3 },
+            "LocatorSwarm":   { hp: 36,  weight: 6,  unlockTime: 20,  role: 'swarm',   leak: 3, ptw: 4 },
             "WandererHigh":   { hp: 30,  weight: 15, unlockTime: 15,  role: 'elite',   leak: 4 },
             "Turret":         { hp: 60,  weight: 10, unlockTime: 45,  role: 'elite',   leak: 4 },
             "ArcFlyer":       { hp: 30,  weight: 12, unlockTime: 30,  role: 'special', leak: 0 },
-            "WandererSwarm":  { hp: 50,  weight: 15, unlockTime: 25,  role: 'swarm',   leak: 4 },
-            "KamikazeSwarm":  { hp: 60,  weight: 16, unlockTime: 40,  role: 'swarm',   leak: 2 },
-            "ArcFlyerSwarm":  { hp: 50,  weight: 20, unlockTime: 50,  role: 'swarm',   leak: 0 },
-            "TurretSwarm":    { hp: 100, weight: 22, unlockTime: 70,  role: 'swarm',   leak: 5 },
+            "WandererSwarm":  { hp: 50,  weight: 15, unlockTime: 25,  role: 'swarm',   leak: 4, ptw: 11 },
+            "KamikazeSwarm":  { hp: 60,  weight: 16, unlockTime: 40,  role: 'swarm',   leak: 2, ptw: 11 },
+            "ArcFlyerSwarm":  { hp: 50,  weight: 20, unlockTime: 50,  role: 'swarm',   leak: 0, ptw: 17 },
+            "TurretSwarm":    { hp: 100, weight: 22, unlockTime: 70,  role: 'swarm',   leak: 5, ptw: 18 },
             "KamikazeSpec":   { hp: 180, weight: 30, unlockTime: 60,  role: 'elite',   leak: 6 },
             "Tank":           { hp: 240, weight: 30, unlockTime: 85,  role: 'tank',    leak: 8 },
             "TankSwarm":      { hp: 500, weight: 40, unlockTime: 100, role: 'tank',    leak: 10 },

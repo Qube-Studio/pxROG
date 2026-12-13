@@ -283,8 +283,12 @@ const Systems = {
             if (d.isHealer) items.push(new Item(d.x, d.y, 'hp', { isElite: d.isElite }));
             else if (d.isBattery) items.push(new Item(d.x, d.y, 'energy', Math.max(15, (d.weight || 1) * 5)));
             else {
-                let v = (d.weight || 1) * eco.pt_per_weight * DIFF_CONFIG[currentDifficulty].ptMod;
-                if (d.isElite) v *= 20;
+                // 掉落按「算力权重」ptw（缺省 = 威胁权重 weight）；集群变种威胁高但不按威胁成倍给钱
+                const def = d.entity && WORKSHOP.data.enemies[d.entity.typeKey], w0 = d.weight || 1;
+                let v = (def && def.ptw !== undefined ? def.ptw * w0 / (def.weight || 1) : w0) * eco.pt_per_weight;
+                // 精英：保底 + 倍率，封顶（重型精英不再一只顶半棵科技树）
+                if (d.isElite) v = Math.min(eco.elite_cap ?? 14, (eco.elite_base ?? 2.5) + v * (eco.elite_mul ?? 4));
+                v *= DIFF_CONFIG[currentDifficulty].ptMod;
                 if (d.isBossMinion) v *= 1.5;
                 v *= Mods.dropMul(d);
                 items.push(new Item(d.x, d.y, v >= 1 ? 'pt_core' : 'pt_shard', v));

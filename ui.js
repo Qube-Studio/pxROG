@@ -593,7 +593,7 @@ const UI = {
     shopHTML() {
         let h = `<div class="sec-head red"><b>黑市网络</b><small>BLACK MARKET</small></div>`;
         const locked = shopLocked();
-        if (locked) h += `<div class="lockbar"><b>⚠ 战场锁定 · 黑市仅在休整期开放</b><small>清除本波敌机后进入休整期。科技树与装配随时可用。</small></div>`;
+        if (locked) h += `<div class="lockbar"><b>▲ 战场锁定 · 黑市仅在休整期开放</b><small>清除本波敌机后进入休整期。科技树与装配随时可用。</small></div>`;
         if (!currentShopItems.length) h += `<div class="empty">货架已空 · 刷新或等待补货</div>`;
         currentShopItems.forEach((opt, i) => { h += this.cardHTML(opt, i, locked); });
         const rc = refreshCost(), can = player.pt >= rc && !locked;
