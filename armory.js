@@ -64,7 +64,7 @@ Object.assign(WORKSHOP.data.arsenal, {
     primary: {
         scatter: { rateMul: 1.5, pellets: 5, perSpread: 2, dmgMul: 0.42, cone: 0.32, coneStep: 0.06, life: 24, fall: 14, fallMul: 0.6 },
         wave:    { rateMul: 1.15, dmgMul: 1.0, amp: 18, ampStep: 6, period: 30, pierce: 1 },
-        arc:     { rateMul: 1.3, dmgMul: 1.15, range: 255, jumps: 1, jumpMul: 0.7 },
+        arc:     { rateMul: 1.3, dmgMul: 1.22, range: 255, jumps: 1, jumpMul: 0.7 },
         flame:   { tick: 4, dmgMul: 0.3, burn: 0.35, range: 220, near: 120, farMul: 0.55, cone: 0.42, melt: 0.3 },
         needle:  { rateMul: 0.55, dmgMul: 0.52, crit: 0.12, critDmg: 0.3, speed: 22, step: 2.2 },
         charge:  { rateMul: 3.6, dmgMul: 3.4, retain: 0.85, maxHits: 4, boomMul: 1.0, boomR: 40, speed: 9 }
@@ -274,7 +274,7 @@ class Mine {
         this.x += this.vx; this.y += this.vy;
         if (this.t >= A.life || this.y < -20) { this.boom(); return; }
         if (this.t < A.arm) return;
-        for (const e of enemies) if (e.active && e.hp > 0 && (e.x - this.x) ** 2 + (e.y - this.y) ** 2 < (14 + e.w * e.scale / 2) ** 2) { this.boom(); return; }
+        for (const e of enemies) if (e.active && e.hp > 0 && !e.intangible && (e.x - this.x) ** 2 + (e.y - this.y) ** 2 < (14 + e.w * e.scale / 2) ** 2) { this.boom(); return; }
         for (const b of enemyBullets) if (b.active && (b.x - this.x) ** 2 + (b.y - this.y) ** 2 < 64) { this.boom(); return; }
     }
     boom() {
@@ -317,7 +317,7 @@ class FlakShell {
     update() {
         this.t++; this.x += this.vx; this.y += this.vy;
         if (--this.left <= 0) { this.burst(); return; }
-        for (const e of enemies) if (e.active && e.hp > 0 && (e.x - this.x) ** 2 + (e.y - this.y) ** 2 < (14 + e.w * e.scale / 2) ** 2) { this.burst(); return; }
+        for (const e of enemies) if (e.active && e.hp > 0 && !e.intangible && (e.x - this.x) ** 2 + (e.y - this.y) ** 2 < (14 + e.w * e.scale / 2) ** 2) { this.burst(); return; }
         if (this.y < -30 || this.x < -30 || this.x > width + 30) this.active = false;
     }
     burst() {
@@ -350,7 +350,7 @@ class Seeker {
         this.vx = Math.cos(this.ang) * sp; this.vy = Math.sin(this.ang) * sp;
         this.x += this.vx; this.y += this.vy;
         if (frameCount % 2 === 0 && particles.length < 330) particles.push(new Particle(this.x - this.vx, this.y - this.vy, '#ffe08a', -this.vx * 0.1, -this.vy * 0.1, 9, 'spark'));
-        for (const e of enemies) if (e.active && e.hp > 0 && Math.abs(e.x - this.x) < e.w * e.scale / 2 + 3 && Math.abs(e.y - this.y) < e.h * e.scale / 2 + 3) {
+        for (const e of enemies) if (e.active && e.hp > 0 && !e.intangible && Math.abs(e.x - this.x) < e.w * e.scale / 2 + 3 && Math.abs(e.y - this.y) < e.h * e.scale / 2 + 3) {
             this.active = false;
             e.takeDamage(A.dmg * Arsenal.subMul(), true, false, 'seeker');
             createExplosion(this.x, this.y, '#ffe08a', 4, 'small');
@@ -398,7 +398,7 @@ class Bomblet {
     constructor(x, y, vx, vy, fuse) { this.x = x; this.y = y; this.vx = vx; this.vy = vy; this.fuse = fuse; this.active = true; }
     update() {
         this.x += this.vx; this.y += this.vy; this.vx *= 0.94; this.vy = this.vy * 0.94 + 0.05;
-        for (const e of enemies) if (e.active && e.hp > 0 && Math.abs(e.x - this.x) < e.w * e.scale / 2 + 3 && Math.abs(e.y - this.y) < e.h * e.scale / 2 + 3) { this.boom(); return; }
+        for (const e of enemies) if (e.active && e.hp > 0 && !e.intangible && Math.abs(e.x - this.x) < e.w * e.scale / 2 + 3 && Math.abs(e.y - this.y) < e.h * e.scale / 2 + 3) { this.boom(); return; }
         if (--this.fuse <= 0) this.boom();
     }
     boom() {
@@ -694,13 +694,17 @@ const Armory = {
                 this.volley(p, P.rateMul);
                 for (let k = 0; k < s.slots; k++) {
                     const ox = p.x + (k - (s.slots - 1) / 2) * s.gap, oy = p.y - p.h / 2;
-                    let tg = null, bd = P.range * P.range;
+                    // Boss 在射程内时首跳优先打 Boss（按机体下沿量距离），再由跳跃带到附近的杂兵
+                    let tg = null, bd = P.range * P.range, boss = null;
                     for (const e of enemies) {
                         if (!onField(e)) continue;
-                        const dy = oy - e.y, dx = e.x - ox;
-                        if (dy < -10 || Math.abs(dx) > dy * 0.9 + 40) continue;
-                        const q = dx * dx + dy * dy; if (q < bd) { bd = q; tg = e; }
+                        const dy = oy - (e.isBoss ? e.y + e.h * e.scale * 0.4 : e.y), dx = e.x - ox;
+                        if (dy < -10 || Math.abs(dx) > dy * 0.9 + 40 + (e.isBoss ? e.w * e.scale * 0.4 : 0)) continue;
+                        const q = dx * dx + dy * dy;
+                        if (e.isBoss && q < P.range * P.range) boss = e;
+                        if (q < bd) { bd = q; tg = e; }
                     }
+                    if (boss) tg = boss;
                     if (!tg) { if (k === 0) this.beams.push({ x0: ox, y0: oy, x1: ox + rnd(-14, 14), y1: oy - 34, life: 4, max: 4, color: '#6fb7ff', w: 1 }); continue; }
                     Arsenal.fx.push({ kind: 'bolt', pts: [[ox, oy], [(ox + tg.x) / 2 + rnd(-12, 12), (oy + tg.y) / 2], [tg.x, tg.y]], life: 6, max: 6 });
                     const d0 = s.dmg * P.dmgMul * (s.skill ? 1.15 : 1), lt = !demo && Mods.lethal();

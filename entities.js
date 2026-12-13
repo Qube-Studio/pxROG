@@ -162,7 +162,7 @@ class Player {
             for (let s = 0; s < slots; s++) {
                 const xo = (s - (slots - 1) / 2) * gap;
                 if (sp) {
-                    const count = Math.min(5, sp + 1), step = 1.6;
+                    const sh = spreadShape(sp), count = sh.n, step = sh.step;
                     const start = -step * (count - 1) / 2;
                     for (let i = 0; i < count; i++) spawnBullet(start + step * i, -15, xo);
                 } else spawnBullet(0, -15, xo);
@@ -352,7 +352,7 @@ class Bullet {
         if (this.isHoming && endingState === 'none') {
             let target = null, minD = 90000;
             for (const e of enemies) {
-                if (!e.active || e.hp <= 0 || this.hitEnemies.has(e) || e.y > this.y + 40) continue;
+                if (!e.active || e.hp <= 0 || e.intangible || this.hitEnemies.has(e) || e.y > this.y + 40) continue;
                 const d = (e.x - this.x) ** 2 + (e.y - this.y) ** 2;
                 if (d < minD) { minD = d; target = e; }
             }
@@ -494,10 +494,12 @@ class BaseEnemy {
             if (this.isSpecial) specialKamikazeMisses++;
         }
     }
-    checkPlayerCollision(isPercent = false, overrideDmg = null) {
+    checkPlayerCollision(isPercent = false, overrideDmg = null, circleR = 0) {
         if (!player || player.hp <= 0 || endingState !== 'none' || (!player.demo && gameState !== 'PLAYING')) return;
         const rw = this.w * this.scale * 0.5, rh = this.h * this.scale * 0.5;
-        if (Math.abs(this.x - player.x) < rw + player.w * 0.32 && Math.abs(this.y - player.y) < rh + player.h * 0.32) {
+        const hit = circleR > 0 ? (this.x - player.x) ** 2 + (this.y - player.y) ** 2 < circleR * circleR
+            : Math.abs(this.x - player.x) < rw + player.w * 0.32 && Math.abs(this.y - player.y) < rh + player.h * 0.32;
+        if (hit) {
             if (player.demo) { if (!this.isBoss) this.die(false); return; }
             if (levelOverrides.disableCollisionDamage) { if (!this.rammed) ramEnemy(this); return; }
             let base = this.isAbyss ? 18 : 15;
@@ -1031,9 +1033,9 @@ class BossScrapDominator extends BaseEnemy {
             if (--this.timer === 0) {
                 if (currentDifficulty >= 2) {
                     const colW = width / 5;
-                    for (let i = 1; i <= 4; i++) { const e = new Locator(colW * i, this.y + 40, true, false, 2.0); e.weight *= 1.5; e.isBossMinion = true; enemies.push(e); }
+                    for (let i = 1; i <= 4; i++) { const e = new Locator(colW * i, this.y + 40, true, false, 2.0); e.isBossMinion = true; enemies.push(e); }
                 } else {
-                    for (let i = 0; i < 4; i++) { const e = new Locator(this.x + (i - 1.5) * 36, this.y + 40); e.weight *= 1.5; e.isBossMinion = true; enemies.push(e); }
+                    for (let i = 0; i < 4; i++) { const e = new Locator(this.x + (i - 1.5) * 36, this.y + 40); e.isBossMinion = true; enemies.push(e); }
                 }
                 this.rest(70);
             }
@@ -1092,9 +1094,10 @@ class BossScrapDominator extends BaseEnemy {
                 if (frameCount % 3 === 0) particles.push(new Particle(this.x + (Math.random() - 0.5) * 40, height - 4, '#ff2a55', (Math.random() - 0.5) * 6, -Math.random() * 6, 16, 'spark'));
             } else { this.rest(90); this.targetX = 70 + Math.random() * (width - 140); }
         } else if (this.state === 'CHARGE_WARN') {
-            // 蓄力：前 40 帧持续追踪，之后锁定冲锋方向
+            // 蓄力：前 33 帧持续追踪，之后锁定冲锋方向（锁定瞬间通道闪白并提示音）
             this.timer--;
-            if (this.timer > 25) { this.aimX = tg.x; this.aimY = Math.max(tg.y, this.y + 120); }
+            if (this.timer > 32) { this.aimX = tg.x; this.aimY = Math.max(tg.y, this.y + 200); }
+            else if (this.timer === 32 && !isAttract) sfx('bossLock', { x: this.x });
             this.x += (Math.random() - 0.5) * 2;
             if (this.timer <= 0) {
                 const sp = 14 + currentDifficulty * 1.5;
@@ -1107,7 +1110,7 @@ class BossScrapDominator extends BaseEnemy {
             this.x += this.dashVX; this.y += this.dashVY; this.timer++;
             // 冲锋路径上的己方小兵直接碾碎
             for (const e of enemies) if (e !== this && e.active && !e.isBoss && (e.x - this.x) ** 2 + (e.y - this.y) ** 2 < 1600) e.die(false);
-            if (currentDifficulty >= 2 && this.timer % 4 === 0) {
+            if (currentDifficulty >= 2 && this.timer % 4 === 0 && (!player || this.y > player.y)) {
                 enemyBullets.push(new EnemyBullet(this.x - 20, this.y, -1.6, 0.6));
                 enemyBullets.push(new EnemyBullet(this.x + 20, this.y, 1.6, 0.6));
             }
@@ -1130,9 +1133,28 @@ class BossScrapDominator extends BaseEnemy {
             }
         } else if (this.updateVariant) this.updateVariant(tg, noFire);
         // 冲锋结束回收时装甲闭合、不造成撞击伤害（避免冲锋后的连续判定）
-        if (player && !player.demo && this.state !== 'CHARGE_RETURN' && !this.noContact) this.checkPlayerCollision(false, this.state === 'CHARGE_DASH' ? 34 : 40);
+        if (player && !player.demo && this.state !== 'CHARGE_RETURN' && !this.noContact) {
+            if (this.state === 'CHARGE_DASH') this.checkPlayerCollision(false, 34, this.dashR());
+            else this.checkPlayerCollision(false, 40);
+        }
     }
     onBossDefeated() { EventBus.emit('BOSS_DEFEATED', { boss: this }); }
+    // 冲锋撞击判定半径（预警通道半宽与之相同）
+    dashR() { return this.w * 0.4 + 8; }
+    // 预警层：画在敌弹之上，保证在弹幕里也看得清
+    drawWarn(ctx) {
+        if (this.state !== 'CHARGE_WARN' || endingState !== 'none' || this.hp <= 0) return;
+        const k = 1 - this.timer / 65, ang = Math.atan2(this.aimY - this.y, this.aimX - this.x), R = this.dashR();
+        const locked = this.timer <= 32, flashW = locked && this.timer > 28;
+        ctx.save(); ctx.translate(this.x, this.y); ctx.rotate(ang - Math.PI / 2);
+        ctx.fillStyle = flashW ? 'rgba(255,255,255,0.55)' : locked ? `rgba(255,42,85,${0.38 + (frameCount % 6 < 3 ? 0.1 : 0)})` : `rgba(255,42,85,${0.1 + k * 0.18})`;
+        ctx.fillRect(-R, this.h * 0.3, R * 2, height * 1.5);
+        ctx.fillStyle = locked ? '#ff2a55' : 'rgba(255,42,85,0.6)';
+        ctx.fillRect(-R, this.h * 0.3, 2, height * 1.5); ctx.fillRect(R - 2, this.h * 0.3, 2, height * 1.5);
+        ctx.fillStyle = `rgba(255,210,63,${0.4 + k * 0.5})`;
+        for (let yy = this.h * 0.3 + 20 + (frameCount * 4) % 40; yy < height * 1.5; yy += 40) { ctx.fillRect(-10, yy, 20, 3); ctx.fillRect(-6, yy + 4, 12, 3); }
+        ctx.restore();
+    }
     draw(ctx) {
         const red = this.red;
         // 废铁雨预警：危险通道闪烁 + 顶部下落箭头
@@ -1161,16 +1183,6 @@ class BossScrapDominator extends BaseEnemy {
         ctx.drawImage(sprites[P.core[ci]] || sprites.glowCyan, this.x - 40, this.y - 46, 80, 80);
         if (this.immune > 0 && A >= 1) { ctx.globalAlpha = 0.35 + (this.immune % 8 < 4 ? 0.25 : 0); ctx.drawImage(sprites.glowWhite, this.x - 60, this.y - 60, 120, 120); }
         ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
-        // 冲锋预警通道
-        if (this.state === 'CHARGE_WARN' && endingState === 'none') {
-            const k = 1 - this.timer / 65, ang = Math.atan2(this.aimY - this.y, this.aimX - this.x);
-            ctx.save(); ctx.translate(this.x, this.y); ctx.rotate(ang - Math.PI / 2);
-            ctx.fillStyle = `rgba(255,42,85,${0.1 + k * 0.22 + (frameCount % 6 < 3 ? 0.08 : 0)})`;
-            ctx.fillRect(-this.w / 2, 0, this.w, height * 1.5);
-            ctx.fillStyle = `rgba(255,210,63,${0.4 + k * 0.5})`;
-            for (let yy = 30 + (frameCount * 4) % 40; yy < height * 1.5; yy += 40) { ctx.fillRect(-10, yy, 20, 3); ctx.fillRect(-6, yy + 4, 12, 3); }
-            ctx.restore();
-        }
         const shake = this.state === 'CHARGE_WARN' ? (Math.random() - 0.5) * 3 : 0;
         ctx.globalAlpha = A;
         ctx.drawImage(this.sprite, this.x - this.w / 2 + shake, this.y - this.h / 2 + 6);

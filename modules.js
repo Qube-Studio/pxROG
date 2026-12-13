@@ -29,6 +29,8 @@ const ITEM_TAGS = {
 };
 
 // 前置条件（缺少对应武装时不会出现在黑市 / 补给协议里）
+// 「大型敌机」：基础血量 ≥ 150（按图鉴数值判定，不受难度与关卡血量倍率影响）
+function bigFoe(e) { if (!e) return false; const def = WORKSHOP.data.enemies[e.typeKey]; return def ? def.hp >= 150 : e.maxHp >= 150; }
 const REQ = {
     manual: () => Arsenal.manual.length > 0,
     sub: () => !!player && (player.loadout.subweapon || []).length > 0,
@@ -106,7 +108,7 @@ const PERKS = [
       r: ['...o.o...', '..o.o.o..', '...ooo...', '..#####..', '.#+++++#.', '.#+---+#.', '.#+---+#.', '.#+++++#.', '..#####..'] },
     { id: 'p_flashpoint', name: '燃点', rarity: 'C', tags: ['BURN', 'OVER'], max: 3, prices: [2, 3, 4], req: REQ.burnSrc, desc: '燃烧中的敌机被击毁时回充超载能量。', lv: n => `每次 +${n} 能量`,
       r: ['....#....', '...#+#...', '..#+o+#..', '..#ooo#..', '...#o#...', '.........', '.o#####o.', '.#+++++#.', '.#######.'] },
-    { id: 'p_heatsink', name: '热能回收', rarity: 'R', tags: ['BURN', 'GREED'], max: 2, prices: [3, 5], req: REQ.burnSrc, desc: '燃烧中的敌机被击毁时掉落更多算力。', lv: n => `算力 +${n * 30}%`,
+    { id: 'p_heatsink', name: '热能回收', rarity: 'R', tags: ['BURN', 'GREED'], max: 2, prices: [3, 5], req: REQ.burnSrc, desc: '燃烧中的敌机被击毁时掉落更多算力。', lv: n => `算力 +${n * 15}%`,
       r: ['...#.#...', '..#.#.#..', '...#.#...', '....o....', '...ooo...', '..oo+oo..', '.ooo+ooo.', '..ooooo..', '...ooo...'] },
     { id: 'p_pyre', name: '火葬', rarity: 'E', tags: ['BURN', 'BLAST'], max: 2, prices: [4, 7], req: REQ.burnSrc, desc: '燃烧中的敌机死亡时发生火焰爆炸，伤害取决于它身上的火势。', lv: n => `爆炸半径 ${[0, 36, 50][n]}`,
       r: ['o...#...o', '...#+#...', '..#+#+#..', '.#+o#o+#.', '.#ooooo#.', '#+ooooo+#', '.#+ooo+#.', '..#####..', 'o.......o'] },
@@ -188,7 +190,7 @@ PERKS.forEach(p => {
     if (!WORKSHOP.data.items[p.id]) WORKSHOP.data.items[p.id] = { prices: p.prices, max: p.max };
 });
 // 工坊：芯片系统可调参数
-WORKSHOP.data.modules = { draftEveryRest: 2, endlessDraftEvery: 100, draftSkipPT: 2.5, draftRerollPT: 2, shopTagBias: 0.25, interestRate: 0.08, shopPerkWeight: 0.5 };
+WORKSHOP.data.modules = { draftEveryRest: 2, endlessDraftEvery: 100, draftSkipPT: 4, draftRerollPT: 2, shopTagBias: 0.25, interestRate: 0.08, shopPerkWeight: 0.5 };
 rebuildPools();
 
 const BLAST_TYPES = new Set(['mine', 'aoe', 'missile', 'rocket', 'nuke', 'well', 'p2', 'blast', 'flak', 'cluster', 'orbital']);
@@ -280,8 +282,8 @@ const Mods = {
     ptMul() { return 1 + ((player && player.ship.ptBonus) || 0); },
     dropMul(d) {
         let m = 1; const e = d.entity;
-        if (d.isElite || (e && e.maxHp >= 150)) m += this.lv('p_bounty') * 0.35;
-        if (e && e.burnT > 0) m += this.lv('p_heatsink') * 0.3;
+        if (d.isElite || bigFoe(e)) m += this.lv('p_bounty') * 0.35;
+        if (e && e.burnT > 0) m += this.lv('p_heatsink') * 0.15;
         return m;
     },
     priceMul() { return 1 - this.lv('p_haggle') * 0.08; },
@@ -447,7 +449,7 @@ const Mods = {
         }
         if (WING_CAUSES.has(d.cause) && this.lv('p_swarmlink')) gainSkillEnergy(this.lv('p_swarmlink') * 0.5);
         if (e.lastCrit && this.lv('p_overcrit') && player.skillActiveTimer <= 0) gainSkillEnergy(1);
-        if ((d.isElite || e.maxHp >= 150) && this.lv('p_salvage')) { const f = (1 + this.lv('p_salvage')) * 60; for (const g of Arsenal.manual) g.cd = Math.max(0, g.cd - f); }
+        if ((d.isElite || bigFoe(e)) && this.lv('p_salvage')) { const f = (1 + this.lv('p_salvage')) * 60; for (const g of Arsenal.manual) g.cd = Math.max(0, g.cd - f); }
     },
     grazeGain() {
         if (!player) return 0;
@@ -617,7 +619,7 @@ const Draft = {
     },
     weighted(list) {
         const w = it => (DRAFT_RARITY[it.rarity] || 10) * (1 + 0.5 * it.tags.reduce((s, t) => s + Math.min(4, Mods.count[t] || 0), 0)) * ((player.upgrades[it.id] || 0) > 0 ? 1.3 : 1);
-        let roll = Math.random() * list.reduce((s, it) => s + w(it), 0);
+        let roll = econRand() * list.reduce((s, it) => s + w(it), 0);
         for (const it of list) { roll -= w(it); if (roll <= 0) return it; }
         return list[list.length - 1];
     },
@@ -628,7 +630,7 @@ const Draft = {
         const top = Mods.ranked()[0];
         if (top) { const c = pool.filter(it => it.tags.includes(top)); if (c.length) out.push(this.weighted(c)); }
         while (out.length < n) { const rest = pool.filter(it => !out.includes(it)); if (!rest.length) break; out.push(this.weighted(rest)); }
-        for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; }
+        for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(econRand() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; }
         this.opts = out;
     },
     open() {
@@ -641,7 +643,7 @@ const Draft = {
         UI.showDraft();
         UI.clearHint();
     },
-    skipPT() { return Math.round(((WORKSHOP.data.modules || {}).draftSkipPT ?? 2.5) * DIFF_CONFIG[currentDifficulty].ptMod * 10) / 10; },
+    skipPT() { return Math.round(((WORKSHOP.data.modules || {}).draftSkipPT ?? 4) * DIFF_CONFIG[currentDifficulty].ptMod * 10) / 10; },
     rerollPT() { return (WORKSHOP.data.modules || {}).draftRerollPT ?? 2; },
     pick(i) {
         const it = this.opts[i];

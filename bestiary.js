@@ -18,7 +18,7 @@ Object.assign(WORKSHOP.data.enemies, {
     "Aegis":        { hp: 110, weight: 14,  unlockTime: 120,  role: 'support',  leak: 4 },
     "Phantom":      { hp: 60,  weight: 13,  unlockTime: 130,  role: 'special',  leak: 3, ptw: 18 },
     "Bomber":       { hp: 260, weight: 26,  unlockTime: 140,  role: 'tank',     leak: 8 },
-    "Carrier":      { hp: 700, weight: 60,  unlockTime: 240,  role: 'miniboss', leak: 12 }
+    "Carrier":      { hp: 700, weight: 60,  unlockTime: 240,  role: 'miniboss', leak: 12, ptw: 100 }
 });
 // 行为参数（帧 = 1/60 秒）
 WORKSHOP.data.bestiary = {
@@ -26,13 +26,13 @@ WORKSHOP.data.bestiary = {
     fission: { shards: 2, shardsSwarm: 3, hunt: 80 },
     lancer:  { track: 70, lock: 22, speed: 8.5, dmg: 16, shots: 3, rest: 60, cycles: 2 },
     layer:   { every: 38, armT: 36, fuse: 300, trigR: 44, ring: 8, speed: 2.2 },
-    mender:  { r: 130, every: 96, heal: 0.15 },
-    aegis:   { r: 92, dr: 0.55 },
+    mender:  { r: 130, every: 110, heal: 0.08, cap: 0.35, lock: 90, stay: 900 },
+    aegis:   { r: 92, dr: 0.55, carrierMul: 0.7, stay: 1080 },
     phantom: { visible: 140, fade: 18, shots: 3, cycles: 3 },
-    bomber:  { every: 84, fuse: 54, frags: 8 },
-    carrier: { launch: 130, fan: 160, life: 2400, ram: 28 },
-    forge:   { hpMul: 1.45, pool: 210, poolR: 30, poolDmg: 12, wallGap: 66, wallRows: 6 },
-    weaver:  { hpMul: 1.55, warn: 66, beam: 34, strandDmg: 20, needleDmg: 16 }
+    bomber:  { every: 84, fuse: 54, frags: 8, speed: 0.75, exit: 1.5 },
+    carrier: { launch: 130, fan: 160, life: 1500, ram: 28, dartPtw: 1 },
+    forge:   { hpMul: 1.25, pool: 160, poolR: 30, poolDmg: 12, wallGap: 66, wallRows: 6 },
+    weaver:  { hpMul: 1.3, warn: 66, beam: 34, strandDmg: 20, needleDmg: 16 }
 };
 rebuildPools();
 
@@ -214,7 +214,7 @@ initSprites = function () {
     sprites.mine = pxArt(ART.mine, BX_PALS.mine, 2);
     sprites.mine_hot = pxArt(ART.mine, BX_PALS.mineHot, 2);
     sprites.carrier = pxArt(buildCarrierRows(), BX_PALS.carrier, 2);
-    sprites.ebullet_ember = pxArt(['.oOo.', 'oOyOo', 'OyWyO', 'oOyOo', '.oOo.'], { o: PAL.o2, O: PAL.o3, y: PAL.y4, W: PAL.W }, 2);
+    sprites.ebullet_ember = pxArt(['.oOo.', 'oOyOo', 'OyWyO', 'oOyOo', '.oOo.'], { o: '#8a0f2e', O: '#ff2a55', y: '#ffb36b', W: PAL.W }, 2);
     sprites.ebullet_needle = pxArt(['.m.', '.m.', 'mMm', 'mMm', 'MWM', 'MWM', '.W.', '.W.'], { m: '#b0127a', M: '#ff3df0', W: PAL.W }, 2);
     sprites.ebullet_shell = pxArt(['..rRRr..', '.rRRRRr.', 'rRRyyRRr', 'RRyWWyRR', 'RRyWWyRR', 'rRRyyRRr', '.rRRRRr.', '..rRRr..'], { r: PAL.o1, R: PAL.o2, y: PAL.y3, W: PAL.W }, 2);
     sprites.boss_forge = pxArt(buildForgeRows(1), BOSS_PALS.forge, 2);
@@ -226,7 +226,10 @@ initSprites = function () {
 
 // ═══════════════════ 工具 ═══════════════════
 const BX = () => WORKSHOP.data.bestiary;
-function bxCanFire() { return !levelOverrides.noEnemyFire && !isAttract; }
+function bxWaveOver() { const c = typeof getCassette === 'function' && getCassette(); return !!(c && c.mode === 'campaign' && c.state && c.state.timerDone); }
+function bxExit(e) { if (e.active && !isAttract) stats.spawned--; e.active = false; }
+function bxFireScale() { return Math.max(0.6, enemyFireScale()); }
+function bxCanFire() { return !levelOverrides.noEnemyFire && !isAttract && endingState === 'none'; }
 function bxLive() { return player && !player.demo && player.hp > 0 && gameState === 'PLAYING' && endingState === 'none'; }
 function bxDmg(n) { return n * DIFF_CONFIG[currentDifficulty].dmgMod * endlessPressure(); }
 function bxShot(x, y, a, sp, type, Cls) { enemyBullets.push(Cls ? new Cls(x, y, Math.cos(a) * sp, Math.sin(a) * sp) : new EnemyBullet(x, y, Math.cos(a) * sp, Math.sin(a) * sp, type || 'normal')); }
@@ -259,7 +262,7 @@ const _bxTakeDamage = BaseEnemy.prototype.takeDamage;
 BaseEnemy.prototype.takeDamage = function (amount, showText = true, isCrit = false, damageType = 'normal', raw = false) {
     if (this.intangible) return;
     if (this.aegisT >= frameCount && !this.isBoss) {
-        amount *= 1 - BX().aegis.dr;
+        amount *= this.isCarrier ? Math.max(BX().aegis.carrierMul ?? 0.7, 1 - BX().aegis.dr) : 1 - BX().aegis.dr;
         if (frameCount - (this._shT || 0) > 12 && !isAttract) { this._shT = frameCount; sfx('shieldHit', { x: this.x }); }
     }
     return _bxTakeDamage.call(this, amount, showText, isCrit, damageType, raw);
@@ -374,7 +377,7 @@ class WebStrand {
         g.save();
         if (this.t < this.warn) {
             const k = this.t / this.warn, blink = this.t > this.warn - 18 && frameCount % 6 < 3;
-            g.strokeStyle = `rgba(255,61,240,${0.18 + k * 0.4 + (blink ? 0.25 : 0)})`; g.lineWidth = blink ? 2 : 1;
+            g.strokeStyle = `rgba(255,61,240,${0.35 + k * 0.45 + (blink ? 0.2 : 0)})`; g.lineWidth = 2;
             g.setLineDash([6, 6]); g.lineDashOffset = -frameCount * 0.8;
             g.beginPath(); g.moveTo(this.x1, this.y1); g.lineTo(this.x2, this.y2); g.stroke();
         } else {
@@ -493,13 +496,13 @@ class Lancer extends BaseEnemy {
             if (this.timer-- <= 0) {
                 if (this.shots-- > 0 && bxCanFire()) { enemyBullets.push(new NeedleBullet(mx, my, Math.cos(this.aimA) * L.speed, Math.sin(this.aimA) * L.speed, L.dmg)); sfx('rail', { x: this.x }); }
                 this.timer = 5;
-                if (this.shots <= 0) { this.state = 'REST'; this.timer = L.rest; this.cycles++; }
+                if (this.shots <= 0) { this.state = 'REST'; this.timer = Math.round(L.rest * bxFireScale()); this.cycles++; }
             }
         } else if (this.state === 'REST') {
             if (--this.timer <= 0) { if (this.cycles >= L.cycles) this.state = 'LEAVE'; else { this.state = 'TRACK'; this.timer = L.track; } }
         } else if (this.state === 'LEAVE') {
             this.y -= 2.2;
-            if (this.y < -60) { this.active = false; return; }
+            if (this.y < -60) { bxExit(this); return; }
         }
         if (this.state !== 'LEAVE') this.checkBounds();
         this.checkPlayerCollision();
@@ -531,15 +534,15 @@ class Layer extends BaseEnemy {
         const def = WORKSHOP.data.enemies.Layer;
         super(x, y, sprites.layer, def.hp, def.weight, '#ff9a3c');
         this.typeKey = 'Layer'; this.noVariant = true; this.noElite = true;
-        this.dir = side === 'right' ? -1 : 1; this.x = this.dir > 0 ? -30 : width + 30; this.speed = 1.5; this.dropT = 24;
+        this.dir = side === 'right' ? -1 : 1; this.x = this.dir > 0 ? -30 : width + 30; this.speed = 1.5; this.dropT = Math.round(24 * bxFireScale());
     }
     update() {
         this.baseUpdate();
         this.x += this.dir * this.speed; this.y += Math.sin(this.age * 0.05) * 0.4;
         if (this.x > 16 && this.x < width - 16 && bxCanFire() && --this.dropT <= 0) {
-            enemies.push(new SpaceMine(this.x, this.y + 10)); this.dropT = BX().layer.every;
+            enemies.push(new SpaceMine(this.x, this.y + 10)); this.dropT = Math.round(BX().layer.every * bxFireScale());
         }
-        if ((this.dir > 0 && this.x > width + 40) || (this.dir < 0 && this.x < -40)) { this.active = false; return; }
+        if ((this.dir > 0 && this.x > width + 40) || (this.dir < 0 && this.x < -40)) { bxExit(this); return; }
         this.checkPlayerCollision();
     }
 }
@@ -595,30 +598,36 @@ class Mender extends BaseEnemy {
         const def = WORKSHOP.data.enemies.Mender;
         super(x, y, sprites.mender, def.hp, def.weight, '#2de0c8');
         this.typeKey = 'Mender'; this.noVariant = true; this.noElite = true;
-        this.ty = 70 + Math.random() * 90; this.healT = 60; this.beam = null; this.vx = (Math.random() < 0.5 ? -1 : 1) * 0.5;
+        this.ty = 70 + Math.random() * 90; this.healT = Math.round(60 * bxFireScale()); this.beam = null; this.vx = (Math.random() < 0.5 ? -1 : 1) * 0.5; this.hover = 0;
     }
     update() {
         this.baseUpdate();
-        if (this.y < this.ty) this.y += 1.2;
-        else { this.x += this.vx; if (this.x < 30 || this.x > width - 30) this.vx *= -1; this.y += 0.12; }
-        if (--this.healT <= 0 && !isAttract) {
+        if (this.leaving) { this.y -= 1.4; if (this.y < -50) { bxExit(this); return; } }
+        else if (this.y < this.ty) this.y += 1.2;
+        else {
+            this.x += this.vx; if (this.x < 30 || this.x > width - 30) this.vx *= -1; this.y += 0.12;
+            if (++this.hover > BX().mender.stay || bxWaveOver()) this.leaving = true;
+        }
+        if (!this.leaving && --this.healT <= 0 && !isAttract) {
             const M = BX().mender, r2 = M.r * M.r;
             let best = null, bv = 0.98;
             for (const e of enemies) {
-                if (e === this || !e.active || e.hp <= 0 || e.isBoss || e.isMine || e instanceof Mender) continue;
+                if (e === this || !e.active || e.hp <= 0 || e.isBoss || e.isMine || e instanceof Mender || (e._healLock || 0) > frameCount) continue;
                 if ((e.x - this.x) ** 2 + (e.y - this.y) ** 2 > r2) continue;
                 const k = e.hp / e.maxHp; if (k < bv) { bv = k; best = e; }
             }
             if (best) {
-                const amt = Math.min(best.maxHp * M.heal, this.maxHp * 0.8, best.maxHp - best.hp);
-                best.hp += amt; this.beam = { tg: best, t: 20 };
+                const mini = best.isCarrier || (WORKSHOP.data.enemies[best.typeKey] || {}).role === 'miniboss';
+                const amt = Math.min(best.maxHp * M.heal * (mini ? 0.5 : 1), this.maxHp * M.cap, best.maxHp - best.hp);
+                best.hp += amt; best._healLock = frameCount + M.lock; this.beam = { tg: best, t: 20 };
                 sfx('heal', { x: this.x });
                 if (config.dmgText) pushFloatingText(best.x, best.y - 12, Math.round(amt), '#2de0c8', false, false, '+', 7);
             }
-            this.healT = M.every;
+            this.healT = Math.round(M.every * bxFireScale());
         }
         if (this.beam && --this.beam.t <= 0) this.beam = null;
-        this.checkBounds(); this.checkPlayerCollision();
+        if (!this.leaving) this.checkBounds();
+        this.checkPlayerCollision();
     }
     draw(ctx) {
         const M = BX().mender;
@@ -643,15 +652,20 @@ class Aegis extends BaseEnemy {
         const def = WORKSHOP.data.enemies.Aegis;
         super(x, y, sprites.aegis, def.hp, def.weight, '#6fb7ff');
         this.typeKey = 'Aegis'; this.noVariant = true; this.noElite = true;
-        this.ty = 60 + Math.random() * 70; this.vx = (Math.random() < 0.5 ? -1 : 1) * 0.4;
+        this.ty = 60 + Math.random() * 70; this.vx = (Math.random() < 0.5 ? -1 : 1) * 0.4; this.hover = 0;
     }
     update() {
         this.baseUpdate();
-        if (this.y < this.ty) this.y += 1.1;
-        else { this.x += this.vx; if (this.x < 40 || this.x > width - 40) this.vx *= -1; this.y += 0.1; }
         const A = BX().aegis, r2 = A.r * A.r;
-        for (const e of enemies) if (e !== this && e.active && !e.isBoss && !(e instanceof Aegis) && (e.x - this.x) ** 2 + (e.y - this.y) ** 2 < r2) e.aegisT = frameCount + 4;
-        this.checkBounds(); this.checkPlayerCollision();
+        if (this.leaving) { this.y -= 1.4; if (this.y < -50) { bxExit(this); return; } }
+        else if (this.y < this.ty) this.y += 1.1;
+        else {
+            this.x += this.vx; if (this.x < 40 || this.x > width - 40) this.vx *= -1; this.y += 0.1;
+            if (++this.hover > A.stay || bxWaveOver()) this.leaving = true;
+        }
+        if (!this.leaving) for (const e of enemies) if (e !== this && e.active && !e.isBoss && !(e instanceof Aegis) && (e.x - this.x) ** 2 + (e.y - this.y) ** 2 < r2) e.aegisT = frameCount + 4;
+        if (!this.leaving) this.checkBounds();
+        this.checkPlayerCollision();
     }
     draw(ctx) {
         const A = BX().aegis;
@@ -668,17 +682,18 @@ class Phantom extends BaseEnemy {
         const def = WORKSHOP.data.enemies.Phantom;
         super(x, y, sprites.phantom, def.hp, def.weight, '#e4e8ff');
         this.typeKey = 'Phantom'; this.noVariant = true; this.noElite = true;
-        this.state = 'ENTER'; this.ty = 80 + Math.random() * 120; this.timer = 0; this.alpha = 1; this.fired = false; this.cycles = 0;
+        this.state = 'ENTER'; this.ty = 80 + Math.random() * 120; this.timer = 0; this.alpha = 1; this.fired = false; this.cycles = 0; this.shown = 0;
     }
+    showT() { this.shown = Math.round(BX().phantom.visible * Math.max(0.75, enemyFireScale())); return this.shown; }
     update() {
         this.baseUpdate();
         const P = BX().phantom;
         if (this.state === 'ENTER') {
             this.y += 1.4;
-            if (this.y >= this.ty) { this.state = 'SHOW'; this.timer = P.visible; this.fired = false; }
+            if (this.y >= this.ty) { this.state = 'SHOW'; this.timer = this.showT(); this.fired = false; }
         } else if (this.state === 'SHOW') {
             this.x += Math.sin(this.age * 0.05) * 0.4;
-            if (!this.fired && this.timer < P.visible - 50 && bxCanFire()) {
+            if (!this.fired && this.timer < this.shown - 50 && bxCanFire()) {
                 this.fired = true;
                 const tg = aimPoint();
                 bxFan(this.x, this.y + 8, Math.atan2(tg.y - this.y, tg.x - this.x), P.shots + (currentDifficulty >= 2 ? 2 : 0), 0.2, 3.0);
@@ -688,7 +703,7 @@ class Phantom extends BaseEnemy {
         } else if (this.state === 'OUT') {
             this.alpha = Math.max(0, --this.timer / P.fade);
             if (this.timer <= 0) {
-                if (++this.cycles >= P.cycles) { this.active = false; return; }
+                if (++this.cycles >= P.cycles) { bxExit(this); return; }
                 const top = Math.max(70, Math.min(height * 0.45, (player ? player.y : height) - 180));
                 let nx = this.x, tries = 0;
                 while (Math.abs(nx - this.x) < 90 && tries++ < 8) nx = rnd(40, width - 40);
@@ -697,7 +712,7 @@ class Phantom extends BaseEnemy {
             }
         } else if (this.state === 'IN') {
             this.alpha = 1 - Math.max(0, --this.timer) / P.fade;
-            if (this.timer <= 0) { this.state = 'SHOW'; this.timer = P.visible; this.fired = false; this.intangible = false; this.alpha = 1; }
+            if (this.timer <= 0) { this.state = 'SHOW'; this.timer = this.showT(); this.fired = false; this.intangible = false; this.alpha = 1; }
         }
         this.checkBounds();
         if (!this.intangible) this.checkPlayerCollision();
@@ -723,16 +738,16 @@ class Bomber extends BaseEnemy {
     constructor(x, y) {
         const def = WORKSHOP.data.enemies.Bomber;
         super(x, y, sprites.bomber, def.hp, def.weight, '#ff2a55');
-        this.typeKey = 'Bomber'; this.noVariant = true;
-        this.speed = 0.5; this.dropT = 50; this.bay = 0;
+        this.typeKey = 'Bomber'; this.noVariant = true; this.noElite = true;
+        this.speed = BX().bomber.speed; this.dropT = Math.round(50 * bxFireScale()); this.bay = 0;
     }
     update() {
         this.baseUpdate();
-        this.y += this.speed; this.x += Math.sin(this.age * 0.02) * 0.3;
+        this.y += this.y > height * 0.6 ? Math.max(BX().bomber.exit, this.speed) : this.speed; this.x += Math.sin(this.age * 0.02) * 0.3;
         if (this.y > 20 && this.y < height * 0.6 && bxCanFire() && --this.dropT <= 0) {
             const tg = aimPoint();
             enemyBullets.push(new ClusterShell(this.x, this.y + 12, clamp((tg.x - this.x) / 90, -1.2, 1.2), 1.9));
-            this.dropT = Math.round(BX().bomber.every * enemyFireScale()); this.bay = 14;
+            this.dropT = Math.round(BX().bomber.every * bxFireScale()); this.bay = 14;
             sfx('launch', { x: this.x });
         }
         if (this.bay > 0) this.bay--;
@@ -753,12 +768,14 @@ class Carrier extends BaseEnemy {
         const def = WORKSHOP.data.enemies.Carrier;
         super(x, y, sprites.carrier, def.hp, def.weight, '#ffd23f');
         this.typeKey = 'Carrier'; this.noVariant = true; this.noElite = true; this.isCarrier = true;
-        this.state = 'ENTER'; this.ty = 140 + Math.random() * 24; this.launchT = 80; this.fanT = 120; this.breached = false; this.vx = 0.35; this.hatch = 0;
+        this.state = 'ENTER'; this.ty = 140 + Math.random() * 24; this.launchT = Math.round(80 * bxFireScale()); this.fanT = Math.round(120 * bxFireScale()); this.breached = false; this.vx = 0.35; this.hatch = 0;
     }
     launch(n) {
         for (let i = 0; i < n; i++) {
             const d = new Dart(this.x + (i - (n - 1) / 2) * 16, this.y + this.h * 0.35, currentDifficulty >= 3);
             d.ang = Math.PI / 2 + (i - (n - 1) / 2) * 0.35;
+            // 舰载机：不出补给变种、只给少量算力（算力集中在航母本体）
+            d.noVariant = true; d.noElite = true; d.ptw = BX().carrier.dartPtw;
             enemies.push(d);
         }
         this.hatch = 16; sfx('launch', { x: this.x });
@@ -771,11 +788,15 @@ class Carrier extends BaseEnemy {
             this.x += this.vx; if (this.x < 70 || this.x > width - 70) this.vx *= -1;
             this.y += (this.ty + Math.sin(this.age * 0.02) * 6 - this.y) * 0.05;
             if (bxCanFire()) {
-                if (--this.launchT <= 0) { this.launch(2); this.launchT = Math.round(C.launch * enemyFireScale()); }
+                if (--this.launchT <= 0) {
+                    const crowd = enemies.reduce((n, e) => n + (e.active && !e.isDecor ? 1 : 0), 0) >= DIFF_CONFIG[currentDifficulty].maxEnemies;
+                    if (this.age < C.life * 0.75 && !crowd) this.launch(2);
+                    this.launchT = Math.round(C.launch * bxFireScale());
+                }
                 if (--this.fanT <= 0) {
                     const tg = aimPoint();
                     for (const s of [-1, 1]) { const gx = this.x + s * this.w * 0.36, gy = this.y + 8; bxFan(gx, gy, Math.atan2(tg.y - gy, tg.x - gx), 3 + (currentDifficulty >= 2 ? 2 : 0), 0.16, 2.8); }
-                    this.fanT = Math.round(C.fan * enemyFireScale()); sfx('enemyShot', { x: this.x });
+                    this.fanT = Math.round(C.fan * bxFireScale()); sfx('enemyShot', { x: this.x });
                 }
                 if (!this.breached && this.hp < this.maxHp * 0.5) {
                     this.breached = true;
@@ -784,8 +805,8 @@ class Carrier extends BaseEnemy {
                     createExplosion(this.x, this.y, '#ffd23f', 24, 'big');
                 }
             }
-            if (this.age > C.life) this.state = 'LEAVE';
-        } else { this.y -= 1.2; if (this.y < -80) { this.active = false; return; } }
+            if (this.age > C.life || bxWaveOver()) this.state = 'LEAVE';
+        } else { this.y -= 1.2; if (this.y < -80) { bxExit(this); return; } }
         if (this.hatch > 0) this.hatch--;
         // 接触伤害（航母本身不会因撞击坠毁）
         if (bxLive() && Math.abs(this.x - player.x) < this.w * 0.42 + player.w * 0.3 && Math.abs(this.y - player.y) < this.h * 0.4 + player.h * 0.3) player.takeDamage(bxDmg(C.ram), false, 'collision');
@@ -822,8 +843,8 @@ class BossForge extends BossScrapDominator {
             4: [['F_FURNACE', 0.22], ['RAIN', 0.18], ['F_SLAG', 0.16], ['F_WALL', 0.16], ['RUSH', 0.14], ['CHARGE', 0.14]]
         }[Math.min(4, ph)];
         if (!this.afterWall) return t;
-        // 余烬墙还在下落：不接冲锋 / 横扫 / 第二道墙，避免逼玩家离开缺口
-        const f = t.filter(([n]) => n !== 'CHARGE' && n !== 'RUSH' && n !== 'F_WALL'), sum = f.reduce((a, [, w]) => a + w, 0);
+        // 余烬墙还在下落：不接冲锋 / 横扫 / 熔渣 / 第二道墙，避免逼玩家离开缺口
+        const f = t.filter(([n]) => n !== 'CHARGE' && n !== 'RUSH' && n !== 'F_WALL' && n !== 'F_SLAG'), sum = f.reduce((a, [, w]) => a + w, 0);
         return f.map(([n, w]) => [n, w / sum]);
     }
     startAttack(pick) {
@@ -881,8 +902,9 @@ class BossForge extends BossScrapDominator {
         ctx.save();
         for (let j = 0; j < 15; j += 2) {
             const a0 = this.furnaceAngle(j * 6), a1 = this.furnaceAngle(j * 6 + 6);
-            ctx.fillStyle = `rgba(255,122,40,${charge ? 0.06 + (this.timer / 24) * 0.1 : 0.05})`;
-            ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(mx + Math.cos(a0) * R, my + Math.sin(a0) * R); ctx.lineTo(mx + Math.cos(a1) * R, my + Math.sin(a1) * R); ctx.closePath(); ctx.fill();
+            ctx.fillStyle = `rgba(255,42,85,${charge ? 0.12 + (this.timer / 24) * 0.18 : 0.16})`;
+            ctx.strokeStyle = 'rgba(255,42,85,0.55)'; ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(mx + Math.cos(a0) * R, my + Math.sin(a0) * R); ctx.lineTo(mx + Math.cos(a1) * R, my + Math.sin(a1) * R); ctx.closePath(); ctx.fill(); ctx.stroke();
             if (this.phase >= 4) {
                 ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(mx + Math.cos(Math.PI - a0) * R, my + Math.sin(Math.PI - a0) * R); ctx.lineTo(mx + Math.cos(Math.PI - a1) * R, my + Math.sin(Math.PI - a1) * R); ctx.closePath(); ctx.fill();
             }
@@ -940,20 +962,21 @@ class BossWeaver extends BossScrapDominator {
             this.needles = []; for (let i = 0; i < n; i++) this.needles.push({ off: (i - (n - 1) / 2) * 0.24, a: base + (i - (n - 1) / 2) * 0.24 });
             return;
         }
-        if (pick === 'W_BLINK') { this.state = pick; this.timer = 0; this.immune = 44; this.noContact = true; if (!isAttract) sfx('cloak', { x: this.x }); return; }
+        if (pick === 'W_BLINK') { this.state = pick; this.timer = 0; this.immune = 22; this.noContact = true; if (!isAttract) sfx('cloak', { x: this.x }); return; }
         if (pick === 'W_BROOD') { this.state = pick; this.timer = 30; return; }
         super.startAttack(pick);
     }
     strand(x, y, ang, delay = 0) { const [a, b, c, d] = bxAcross(x, y, ang); Bestiary.hazards.push(new WebStrand(a, b, c, d, delay)); }
-    castWeb(set) {
-        const tg = aimPoint(), kind = pick(['fan', 'grid', 'cross']), delay = set * 40;
+    castWeb(set, delay = 0) {
+        const tg = aimPoint(), kind = pick(['fan', 'grid', 'cross']);
         if (kind === 'fan') {
             const n = 5 + (this.phase >= 2 ? 1 : 0), base = Math.PI / 2 + rnd(-0.15, 0.15);
             for (let i = 0; i < n; i++) this.strand(this.x, this.y, base + (i - (n - 1) / 2) * 0.32, delay);
         } else if (kind === 'grid') {
             const ox = rnd(-30, 30);
             for (let i = 1; i <= 3; i++) this.strand(width * i / 4 + ox, 0, Math.PI / 2, delay);
-            for (const s of [-1, 1]) this.strand(0, clamp(tg.y + s * rnd(40, 60), height * 0.35, height - 30), 0, delay);
+            const cy = clamp(tg.y, height * 0.35 + 60, height - 100);
+            for (const s of [-1, 1]) this.strand(0, cy + s * rnd(40, 60), 0, delay);
         } else {
             for (const a of [Math.PI / 4, Math.PI * 3 / 4]) this.strand(tg.x, tg.y, a, delay);
         }
@@ -971,7 +994,7 @@ class BossWeaver extends BossScrapDominator {
         const Wv = BX().weaver;
         if (this.state === 'W_WEB') {
             this.y += (this.anchorY + Math.sin(this.age * 0.03) * 6 - this.y) * 0.08; this.timer++;
-            if (this.timer === 40 && this.webSets > 1 && !noFire) this.castWeb(1);
+            if (this.timer === 40 && this.webSets > 1 && !noFire) this.castWeb(1, 0);
             if (this.phase >= 2 && this.timer === 30 && !noFire) bxFan(this.x, this.y + 20, Math.atan2(tg.y - this.y, tg.x - this.x), 3, 0.22, 3.0);
             if (this.timer > Wv.warn + Wv.beam + (this.webSets - 1) * 40 + 10) this.rest(70);
         } else if (this.state === 'W_NEEDLES') {
@@ -1010,7 +1033,8 @@ class BossWeaver extends BossScrapDominator {
     }
     beginShift() { this.alpha = 1; this.noContact = false; this.needles = null; super.beginShift(); }
     lockPhase() { if (this.locked) return; super.lockPhase(); Bestiary.clearBoss(); }
-    drawVariant(ctx) {
+    drawWarn(ctx) {
+        super.drawWarn(ctx);
         if (this.state !== 'W_NEEDLES' || !this.needles || endingState !== 'none') return;
         const lock = this.timer >= 50, k = Math.min(1, this.timer / 50);
         ctx.save();
@@ -1026,7 +1050,7 @@ class BossWeaver extends BossScrapDominator {
         const tg = aimPoint();
         if (n === 2) {
             // 囚笼：四道丝线框住玩家，再放一圈慢弹——在笼子里躲
-            const bx = clamp(tg.x, 90, width - 90), by = clamp(tg.y, height * 0.45, height - 90);
+            const bx = clamp(tg.x, 100, width - 100), by = clamp(tg.y, height * 0.45, height - 100);
             for (const s of [-1, 1]) { this.strand(bx + s * 72, 0, Math.PI / 2); this.strand(0, by + s * 72, 0); }
             bxRing(this.x, this.y, 16, 1.5, 0);
         } else if (n === 3) {

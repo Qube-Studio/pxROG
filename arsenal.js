@@ -45,8 +45,15 @@ const Arsenal = {
     // base=true 按出击时的状态估算（无科技、无黑市模块、强化 0 级），作为 Boss 血量适配的基准。
     // 主炮与浮游炮按「常态 75% + 超载 25%」的时间占比折算；手动武装按冷却利用率 60% 计；防御类僚机不计输出。
     firepower(base = false) {
-        const p = player, A = this.A();
+        const p = player;
         if (!p) return 1;
+        // 旋转枪管按满转、肾上腺素按 0 层、有护甲来源时堡垒火力按生效计算
+        const st = Mods.st || {}, keep = [st.spin, st.adren, p.armor];
+        if (!base) { st.spin = 1; st.adren = 0; if (REQ.armor()) p.armor = Math.max(1, p.armor || 0); }
+        try { return this._firepower(base); } finally { st.spin = keep[0]; st.adren = keep[1]; p.armor = keep[2]; }
+    },
+    _firepower(base) {
+        const p = player, A = this.A();
         const eq = id => base ? (id === 'proto2' && p.loadout.primary === 'proto2' ? 1 : 0) : p.eq(id);
         // 常态 / 超载两套主炮属性（基准状态按出击时数值手算）
         const sk = p.skillActiveTimer, S = p.baseStats;
@@ -57,7 +64,7 @@ const Arsenal = {
             p.skillActiveTimer = sk;
             return r;
         };
-        const lw = base ? 0 : this.wingLv(), la = base ? 0 : (p.upgrades.arms_up || 0), mm = base ? 1 : this.mainMul();
+        const lw = base ? 0 : this.wingLv(), la = base ? ((p.ship.startUps || {}).arms_up || 0) : (p.upgrades.arms_up || 0), mm = base ? 1 : this.mainMul();
         const M = base ? null : Mods;
         const wEff = 1 + lw * A.wingLv.effect + (M ? M.wingDmg() : 0), wCd = Math.max(0.4, 1 - lw * A.wingLv.cd) * (p.ship.wingCdMul || 1), wSh = 1 + (A.wingShare || 0) * (mm - 1);
         const sMul = (1 + la * A.armsLv.dmg) * (1 + A.subShare * (mm - 1)) * (1 + (M ? M.subDmg() : 0)), sCd = Math.max(0.4, 1 - la * A.armsLv.cd);
@@ -81,7 +88,7 @@ const Arsenal = {
                 // 散射命中数：按约 450px 交战距离推算各弹道横向偏移，超出 Boss 半宽（≈51px）的弹道视为落空
                 let shots = slots;
                 if (sp) {
-                    const c = Math.min(5, sp + 1), gap = slots > 1 ? 10 : 0, lat = eq('proto2') ? 32 : 48;
+                    const sh = spreadShape(sp), c = sh.n, gap = slots > 1 ? 10 : 0, lat = (eq('proto2') ? 20 : 30) * sh.step;
                     shots = 0;
                     for (let s = 0; s < slots; s++) for (let i = 0; i < c; i++) if (Math.abs((i - (c - 1) / 2) * lat + (s - (slots - 1) / 2) * gap) <= 51) shots++;
                 }
@@ -525,7 +532,7 @@ class Missile {
         this.vx = Math.cos(ang) * speed; this.vy = Math.sin(ang) * speed; this.ang = ang;
         this.x += this.vx; this.y += this.vy;
         if (frameCount % 2 === 0 && particles.length < 330) particles.push(new Particle(this.x - this.vx, this.y - this.vy, Math.random() < 0.5 ? '#ff9a3c' : '#b45cff', -this.vx * 0.1, -this.vy * 0.1, 12, 'spark'));
-        for (const e of enemies) if (e.active && e.hp > 0 && Math.abs(e.x - this.x) < e.w * e.scale / 2 + 4 && Math.abs(e.y - this.y) < e.h * e.scale / 2 + 4) { this.explode(e); return; }
+        for (const e of enemies) if (e.active && e.hp > 0 && !e.intangible && Math.abs(e.x - this.x) < e.w * e.scale / 2 + 4 && Math.abs(e.y - this.y) < e.h * e.scale / 2 + 4) { this.explode(e); return; }
         if (this.t > 260 || this.y < -40 || this.y > height + 40 || this.x < -40 || this.x > width + 40) this.active = false;
     }
     explode(hitE) {
@@ -562,7 +569,7 @@ class Rocket {
         if (this.t > 8) { this.ang += clamp(-Math.PI / 2 - this.ang, -0.04, 0.04); const sp = Math.hypot(this.vx, this.vy); this.vx = Math.cos(this.ang) * sp; this.vy = Math.sin(this.ang) * sp; }
         this.x += this.vx * (0.5 + 0.5 * k); this.y += this.vy * (0.5 + 0.5 * k);
         if (frameCount % 2 === 0 && particles.length < 330) particles.push(new Particle(this.x - this.vx, this.y - this.vy, Math.random() < 0.5 ? '#ff9a3c' : '#ffd23f', -this.vx * 0.15 + (Math.random() - 0.5), -this.vy * 0.15, 10, 'spark'));
-        for (const e of enemies) if (e.active && e.hp > 0 && Math.abs(e.x - this.x) < e.w * e.scale / 2 + 3 && Math.abs(e.y - this.y) < e.h * e.scale / 2 + 3) { this.explode(e); return; }
+        for (const e of enemies) if (e.active && e.hp > 0 && !e.intangible && Math.abs(e.x - this.x) < e.w * e.scale / 2 + 3 && Math.abs(e.y - this.y) < e.h * e.scale / 2 + 3) { this.explode(e); return; }
         for (const b of enemyBullets) if (b.active && (b.x - this.x) ** 2 + (b.y - this.y) ** 2 < 49) { this.explode(null); return; }
         if (this.y < -30 || this.x < -30 || this.x > width + 30) this.active = false;
     }
@@ -698,7 +705,7 @@ class PnamDrone {
         // 敌弹会击伤无人机
         for (const b of enemyBullets) if (b.active && (b.x - this.x) ** 2 + (b.y - this.y) ** 2 < 100) { b.active = false; this.hp -= b.damage; this.flash = 4; if (this.hp <= 0) { this.small(); return; } }
         for (const e of enemies) {
-            if (e.active && e.hp > 0 && Math.abs(e.x - this.x) < e.w * e.scale / 2 + 6 && Math.abs(e.y - this.y) < e.h * e.scale / 2 + 6) {
+            if (e.active && e.hp > 0 && !e.intangible && Math.abs(e.x - this.x) < e.w * e.scale / 2 + 6 && Math.abs(e.y - this.y) < e.h * e.scale / 2 + 6) {
                 if (this.phase === 0) this.small(); else this.nuke();
                 return;
             }

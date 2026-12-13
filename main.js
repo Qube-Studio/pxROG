@@ -285,7 +285,9 @@ const Systems = {
             else {
                 // 掉落按「算力权重」ptw（缺省 = 威胁权重 weight）；集群变种威胁高但不按威胁成倍给钱
                 const def = d.entity && WORKSHOP.data.enemies[d.entity.typeKey], w0 = d.weight || 1;
-                let v = (def && def.ptw !== undefined ? def.ptw * w0 / (def.weight || 1) : w0) * eco.pt_per_weight;
+                const pw = d.entity && d.entity.ptw !== undefined ? d.entity.ptw : def && def.ptw;
+                let v = (def && pw !== undefined ? pw * w0 / (def.weight || 1) : w0) * eco.pt_per_weight;
+                if (d.entity && d.entity.ptShare) v *= d.entity.ptShare;
                 // 精英：保底 + 倍率，封顶（重型精英不再一只顶半棵科技树）
                 if (d.isElite) v = Math.min(eco.elite_cap ?? 14, (eco.elite_base ?? 2.5) + v * (eco.elite_mul ?? 4));
                 v *= DIFF_CONFIG[currentDifficulty].ptMod;
@@ -306,7 +308,7 @@ const Systems = {
             score += Math.round(pts);
             const every = eco.combo_reward_every || 40;
             if (comboCount % every === 0) {
-                const k = comboCount / every, value = (eco.combo_reward_base + eco.combo_reward_step * (k - 1)) * Mods.comboMul();
+                const k = comboCount / every, value = (eco.combo_reward_base + eco.combo_reward_step * Math.min(k - 1, eco.combo_reward_cap ?? 6)) * Mods.comboMul();
                 const color = k >= 5 ? '#ff2a55' : (k >= 3 ? '#ffd23f' : '#00e5ff');
                 items.push(new Item(d.x, d.y, 'combo_reward', value, color));
                 pushFloatingText(d.x, d.y - 24, `${comboCount} COMBO`, color, false, false, '', 9);
@@ -371,6 +373,7 @@ const Systems = {
             const b = d.boss;
             if (b.armorMul >= 1.15) pendingFX.push({ at: frameCount + 170, fn: () => { if (bossRef === b && b.active) showSystemMessage(`>> ${b.short}扫描火力：装甲加固 +${Math.round((b.armorMul - 1) * 100)}%`, '#e4c2ff'); } });
         });
+        EventBus.on('UI_CLOSED', () => bossRescan());
         EventBus.on('BOSS_LOCK', () => showSystemMessage(`>> 阶段线锁定：${bossRef ? bossRef.short : 'Boss'}护盾展开`, '#e4c2ff'));
         EventBus.on('BOSS_PHASE', d => {
             const nm = bossRef ? bossRef.short : 'Boss';
@@ -381,7 +384,7 @@ const Systems = {
             const b = d.boss;
             stats.bossKills++;
             score += 5000 * b.tier * (1 + currentDifficulty * 0.5);
-            if (getCassette().mode === 'campaign') { startEnding('bossDead'); return; }
+            if (getCassette().mode === 'campaign') { Bestiary.clearBoss(); startEnding('bossDead'); return; }
             // 无尽模式：击破后继续
             b.active = false; bossRef = null; isBossSpawned = false;
             createExplosion(b.x, b.y, '#ffffff', 70, 'big'); flashScreen('255,255,255', 0.8); hitStop(10); triggerShake(20, 30); sfx('explodeL');
@@ -552,24 +555,26 @@ function updateEndlessDirector() {
         }
         return;
     }
-    let pool = ENEMY_TYPES.filter(t => gameTimeSeconds >= t.unlockTime && d.points >= t.weight && t.role !== 'child');
+    const cost = t => t.type === 'CrystalLocator' ? (cfg.crystalCost ?? 30) : t.weight;
+    const carrierUp = enemies.some(e => e.active && e.isCarrier);
+    let pool = ENEMY_TYPES.filter(t => gameTimeSeconds >= t.unlockTime && d.points >= cost(t) && t.role !== 'child' && !(carrierUp && t.type === 'Carrier'));
     if (currentDifficulty === 0) pool = pool.filter(t => !t.type.includes('Swarm') && !t.type.includes('Spec'));
     let purchases = 0;
     while (pool.length && purchases < cfg.maxPurchasesPerTick && d.points > 0) {
         let total = 0;
-        pool.forEach(t => { t.drawProb = 100 / t.weight; if (currentDifficulty >= 2 && t.type.includes('Swarm')) t.drawProb *= 3; total += t.drawProb; });
+        pool.forEach(t => { t.drawProb = 100 / cost(t); if (currentDifficulty >= 2 && t.type.includes('Swarm')) t.drawProb *= 3; total += t.drawProb; });
         let roll = Math.random() * total, sel = null;
         for (const t of pool) { roll -= t.drawProb; if (roll <= 0) { sel = t; break; } }
         if (!sel) sel = pool[pool.length - 1];
-        spawnDirectorGroup(sel.type);
-        d.points -= sel.weight; purchases++;
-        pool = pool.filter(t => d.points >= t.weight);
+        if (spawnDirectorGroup(sel.type) > 0) { d.points -= cost(sel); purchases++; pool = pool.filter(t => d.points >= cost(t) && !(t.type === 'Carrier' && sel.type === 'Carrier')); }
+        else pool = pool.filter(t => t !== sel);
     }
 }
 
 function spawnDirectorGroup(type) {
     const x = rnd(30, width - 30), bx = clamp(x, 80, width - 80);
-    const S = (t, xx, o) => window.spawnEnemyByType(t, xx, o || {});
+    const out = [];
+    const S = (t, xx, o) => { const e = window.spawnEnemyByType(t, xx, o || {}); if (e) out.push(e); return e; };
     switch (type) {
         case 'LocatorSwarm': {
             const f = Math.floor(Math.random() * 3), sp = 1.6 + Math.random() * 0.4;
@@ -590,6 +595,9 @@ function spawnDirectorGroup(type) {
             if (e && gameTimeSeconds > 90 && e.weight >= 3 && Math.random() < 0.04 && !type.includes('Swarm') && !e.noElite) e.makeElite();
         }
     }
+    // 编队按一次购买计价：成员掉落按人头分摊（n 架共拿约 2n/(n+1) 份）
+    if (out.length > 1) for (const e of out) e.ptShare = 2 / (out.length + 1);
+    return out.length;
 }
 
 // —— 标题画面演示（Attract Mode）——
@@ -670,7 +678,7 @@ function getWeightedRandomItem(excludeIds) {
     if (!avail.length) return null;
     const pw = (WORKSHOP.data.modules || {}).shopPerkWeight ?? 0.5;
     const w = it => (RARITY[it.rarity] ? RARITY[it.rarity].weight : 10) * Mods.shopBias(it) * (it.type === 'perk' ? pw : 1);
-    let roll = Math.random() * avail.reduce((s, it) => s + w(it), 0);
+    let roll = econRand() * avail.reduce((s, it) => s + w(it), 0);
     for (const it of avail) { roll -= w(it); if (roll <= 0) return it; }
     return avail[avail.length - 1];
 }
@@ -1116,12 +1124,12 @@ function render() {
         g.translate(Math.round((Math.random() - 0.5) * k), Math.round((Math.random() - 0.5) * k));
         if (hitStopFrames <= 0) shakeTimer--;
     }
-    for (const it of items) it.draw(g);
     const showArms = player && endingState !== 'playerDead' && (player.hp > 0 || player.demo) && gameState !== 'RESULTS';
     if (showArms) Arsenal.drawUnder(g);
     Bestiary.drawUnder(g);
+    for (const it of items) it.draw(g);
     for (const e of enemies) e.draw(g);
-    Mods.drawStatus(g); Armory.drawStatus(g); Bestiary.drawOver(g);
+    Mods.drawStatus(g); Armory.drawStatus(g);
     g.globalCompositeOperation = 'lighter';
     for (const b of bullets) b.drawGlow(g);
     g.globalCompositeOperation = 'source-over';
@@ -1133,6 +1141,8 @@ function render() {
     for (const p of particles) p.draw(g);
     g.globalCompositeOperation = 'source-over';
     for (const b of enemyBullets) b.draw(g);
+    Bestiary.drawOver(g);
+    for (const e of enemies) if (e.drawWarn) e.drawWarn(g);
     for (const f of effects) f.draw(g);
     for (const t of floatingTexts) t.draw(g);
     g.restore();
@@ -1226,8 +1236,15 @@ function saveCheckpoint() {
     Store.set(ckptKey(currentLevel), {
         v: 6, level: currentLevel, diff: currentDifficulty, ship: player.shipId, loadout: player.loadout,
         wave: cas.state.currentWave, frames: levelFrames, score, stats, shopInflation, at: Date.now(),
+        rng: econSeed, tagged: taggedItemId, shelf: currentShopItems.map(o => o.soldOut ? { id: o.id, s: 1 } : { id: o.id }),
         p: { hp: player.hp, pt: player.pt, armor: player.armor, upgrades: player.upgrades, tech: player.tech, equipment: eq, skillEnergy: player.skillEnergy }
     });
+}
+function restoreShelf(ck) {
+    if (typeof ck.rng !== 'number') return;
+    econSeed = ck.rng >>> 0; taggedItemId = ck.tagged || null;
+    const byId = id => upgradePool.find(it => it.id === id);
+    currentShopItems = (ck.shelf || []).map(o => { const it = byId(o.id); return !it ? null : o.s ? { soldOut: true, id: it.id, name: it.name, rarity: it.rarity } : it; }).filter(Boolean);
 }
 function restoreCheckpoint(ck) {
     const cas = getCassette(), p = ck.p;
@@ -1286,7 +1303,9 @@ function startGame(levelId, opts) {
     Mods.refresh(false);
     DirectorSystem.load(cas.choreography);
     if (cas.mode === 'endless') director = { points: 0, state: 'BUILDUP', stateTimer: 0, score: 1, healType: null, bossTier: 0, nextBoss: cas.director.bossEvery };
+    if (!ck) econReseed();
     generateShopItems();
+    if (ck) restoreShelf(ck);
     Input.pointers.clear(); Input.ctrl = null;
 
     AudioSystem.unlock();
@@ -1365,6 +1384,18 @@ function toggleTerminal() {
 function selectDifficulty(i) {
     currentDifficulty = i; Store.set('pxrog.diff', i);
     sfx('click'); UI.refreshTitle();
+}
+
+// Boss 火力复评：出场后玩家火力继续上涨时，装甲按同一条曲线追加（只升不降，锁血比例保持不变）
+function bossRescan() {
+    const b = bossRef;
+    if (!b || !b.active || b.hp <= 0 || isAttract || !player || player.demo || typeof firepowerRatio !== 'function') return;
+    const B = WORKSHOP.data.boss || {}, cap = B.scaleCap || 40;
+    const r = clamp(firepowerRatio(), 1, cap), old = clamp(b.fpRatio || 1, 1, cap);
+    if (r <= old * 1.02) return;
+    const k = Math.pow(r / old, B.scaleExp ?? 0.75);
+    b.hp *= k; b.maxHp *= k; b.armorMul *= k; b.fpRatio = r;
+    showSystemMessage(`>> ${b.short}重新扫描火力：装甲追加 +${Math.round((k - 1) * 100)}%`, '#e4c2ff');
 }
 
 function computeRank(victory) {

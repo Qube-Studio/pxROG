@@ -699,7 +699,7 @@ const UI = {
             h += '</div>';
         }
         const rate = 60 / player.getStat('fireRate');
-        const volley = player.eq('laser') ? '激光' : (player.eq('spread') ? `${Math.min(5, player.eq('spread') + 1)} 发` : '1 发');
+        const volley = player.eq('laser') ? '激光' : (player.eq('spread') ? `${spreadShape(player.eq('spread')).n} 发` : '1 发');
         const rhythmMode = getCassette().mode === 'rhythm';
         h += `<div class="sec-head"><b>机体参数</b><small>STATUS</small></div><div class="stat-grid">
             <div><span>单发伤害</span><b>${player.getStat('damage').toFixed(1)}</b></div>

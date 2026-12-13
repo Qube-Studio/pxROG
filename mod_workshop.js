@@ -7,7 +7,7 @@ window.WORKSHOP = {
     data: {
         physics: { hp_bounce_force: 0.6, hp_damping: 0.65, skill_vibrate_force: 18, dmg_text_player_speed_x: 3, dmg_text_player_speed_y: -4, dmg_text_player_gravity: 0.25, player_follow: 0.32, key_speed: 5.2, focus_speed: 2.4 },
         scaling: { hpDiv: 100, hpPow: 1.2, hpMul: 0.4 },
-        economy: { pt_per_weight: 0.16, elite_base: 2.5, elite_mul: 4, elite_cap: 14, inflation_growth: 5.0, refresh_inflation: 5.0, cooling_rate: 0.4, refresh_cost: 1.0, combo_reward_every: 40, combo_reward_base: 1.0, combo_reward_step: 0.5, kill_energy: 1, crystal_pt: 1.5 },
+        economy: { pt_per_weight: 0.16, elite_base: 2.5, elite_mul: 4, elite_cap: 14, inflation_growth: 5.0, refresh_inflation: 5.0, cooling_rate: 0.4, refresh_cost: 1.0, combo_reward_every: 40, combo_reward_base: 1.0, combo_reward_step: 0.5, combo_reward_cap: 6, kill_energy: 1, crystal_pt: 1.5 },
 
         // 机体：speed = 移动速度倍率；fireRate = 主炮间隔（帧）；dmgMul = 主炮单发伤害倍率；shootSlots = 主炮路数
         // wingmanGroups / subweaponGroups：每组的挂点数，同组同型号、同目标
@@ -52,14 +52,14 @@ window.WORKSHOP = {
             "Locator":        { hp: 18,  weight: 1,  unlockTime: 0,   role: 'fodder',  leak: 3 },
             "WandererLow":    { hp: 30,  weight: 3,  unlockTime: 5,   role: 'fodder',  leak: 3 },
             "Kamikaze":       { hp: 24,  weight: 4,  unlockTime: 20,  role: 'special', leak: 2 },
-            "LocatorSwarm":   { hp: 36,  weight: 6,  unlockTime: 20,  role: 'swarm',   leak: 3, ptw: 4 },
+            "LocatorSwarm":   { hp: 36,  weight: 6,  unlockTime: 20,  role: 'swarm',   leak: 3, ptw: 2 },
             "WandererHigh":   { hp: 30,  weight: 15, unlockTime: 15,  role: 'elite',   leak: 4 },
             "Turret":         { hp: 60,  weight: 10, unlockTime: 45,  role: 'elite',   leak: 4 },
             "ArcFlyer":       { hp: 30,  weight: 12, unlockTime: 30,  role: 'special', leak: 0 },
             "WandererSwarm":  { hp: 50,  weight: 15, unlockTime: 25,  role: 'swarm',   leak: 4, ptw: 11 },
             "KamikazeSwarm":  { hp: 60,  weight: 16, unlockTime: 40,  role: 'swarm',   leak: 2, ptw: 11 },
             "ArcFlyerSwarm":  { hp: 50,  weight: 20, unlockTime: 50,  role: 'swarm',   leak: 0, ptw: 17 },
-            "TurretSwarm":    { hp: 100, weight: 22, unlockTime: 70,  role: 'swarm',   leak: 5, ptw: 18 },
+            "TurretSwarm":    { hp: 100, weight: 22, unlockTime: 70,  role: 'swarm',   leak: 5, ptw: 14 },
             "KamikazeSpec":   { hp: 180, weight: 30, unlockTime: 60,  role: 'elite',   leak: 6 },
             "Tank":           { hp: 240, weight: 30, unlockTime: 85,  role: 'tank',    leak: 8 },
             "TankSwarm":      { hp: 500, weight: 40, unlockTime: 100, role: 'tank',    leak: 10 },
@@ -72,8 +72,8 @@ window.WORKSHOP = {
 
         // prices = 第 1 / 2 / 3… 级价格；unlockTime（秒）/ unlockPT（累计花费）控制黑市出现时机
         items: {
-            "high_explosive": { prices: [3, 5, 10, 15, 19], max: 5 },
-            "burst_core":     { prices: [2, 5, 7], max: 3 },
+            "high_explosive": { prices: [3, 5, 8, 11, 14], max: 5 },
+            "burst_core":     { prices: [4, 9, 15], max: 3 },
             "spread":         { prices: [3, 6, 9, 16], max: 4 },
             "pierce":         { prices: [2.5, 3.7, 4.5], max: 3, unlockTime: 40, unlockPT: 4 },
             "homing":         { prices: [3, 4, 5], max: 3, unlockTime: 40, unlockPT: 5 },
@@ -196,11 +196,12 @@ window.WORKSHOP = {
         },
         p3_gather: function (sec, frame, diff, w) {
             const colW = w / 7, c = [0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5].map(k => colW * k);
-            const eType = diff >= 2 ? 'LocatorSwarm' : 'Locator';
-            if (sec < 24 && frame % 42 === 0) { spawn(eType, c[0], { speedOverride: 1.5 }); spawn(eType, c[6], { speedOverride: 1.5 }); }
-            if (sec >= 5 && sec < 24 && frame % 42 === 0) { spawn(eType, c[1], { speedOverride: 1.5 }); spawn(eType, c[5], { speedOverride: 1.5 }); }
+            // 精英以上：集群只走最外两列（间隔放宽），内侧仍是普通定位机，中路炮台更晚、更稀
+            const eType = diff >= 2 ? 'LocatorSwarm' : 'Locator', iv = diff >= 2 ? 58 : 42;
+            if (sec < 24 && frame % iv === 0) { spawn(eType, c[0], { speedOverride: 1.5 }); spawn(eType, c[6], { speedOverride: 1.5 }); }
+            if (sec >= 5 && sec < 24 && frame % 42 === 0) { spawn('Locator', c[1], { speedOverride: 1.5 }); spawn('Locator', c[5], { speedOverride: 1.5 }); }
             if (sec >= 10 && sec < 24 && frame % 50 === 0) { spawn('Locator', c[2], { speedOverride: 1.5 }); spawn('Locator', c[4], { speedOverride: 1.5 }); }
-            if (sec >= 14 && sec <= 20 && frame % 90 === 0) spawn(diff >= 2 ? 'TurretSwarm' : 'Turret', c[3], { speedOverride: 1.0, isDumbFire: true });
+            if (sec >= (diff >= 2 ? 16 : 14) && sec <= 20 && frame % (diff >= 2 ? 120 : 90) === 0) spawn(diff >= 2 ? 'TurretSwarm' : 'Turret', c[3], { speedOverride: 1.0, isDumbFire: true });
         },
         p4_swarm_cover: function (sec, frame, diff, w) {
             if (sec === 1 && frame % 60 === 0) {
@@ -805,7 +806,7 @@ WORKSHOP.patterns.p_phantom_assassin = function (sec, frame, diff, w) {
     if (frame % 420 === 0) {
         for (let k = 0; k < clusters; k++) {
             const cx = (k === 0 ? 0.35 : 0.65) * w + rnd(-30, 30);
-            for (let i = -1; i <= 1; i++) spawn('CrystalLocator', cx + i * 34, { speedOverride: 0.5, y: -30 });
+            for (let i = -1; i <= 1; i++) spawn(i === 0 ? 'CrystalLocator' : 'Locator', cx + i * 34, { speedOverride: 0.5, y: -30 });
             spawn('KamikazeSpec', cx, { speedOverride: 0.5, y: -80 });
         }
     }
@@ -848,13 +849,13 @@ function meteorShower(sec, frame, diff, w, extra) {
     if (extra) extra();
 }
 WORKSHOP.patterns.s3_ember_fall = function (sec, frame, diff, w) {
-    meteorShower(sec, frame, diff, w, () => { if (sec >= 6 && frame % 150 === 0) spawn(diff >= 3 ? 'FissionSwarm' : 'Fission', rnd(50, w - 50), { speedOverride: 1.1 }); });
+    meteorShower(sec, frame, diff, w, () => { if (sec >= 6 && frame % 200 === 0) spawn(diff >= 3 ? 'FissionSwarm' : 'Fission', rnd(50, w - 50), { speedOverride: 1.1 }); });
 };
 // 裂变囊：成对下压，击毁后碎片四散——穿透 / 范围武器的舞台
 WORKSHOP.patterns.s3_fission = function (sec, frame, diff, w) {
     if (sec >= 20) return;
-    const ft = diff >= 3 ? 'FissionSwarm' : 'Fission';
-    if (frame % 110 === 0) { const off = rnd(40, 90); spawn(ft, w / 2 - off - 30, { speedOverride: 1.0 }); spawn(ft, w / 2 + off + 30, { speedOverride: 1.0 }); }
+    const ft = diff >= 3 && sec >= 10 ? 'FissionSwarm' : 'Fission';
+    if (frame % 160 === 0) { const off = rnd(40, 90); spawn(ft, w / 2 - off - 30, { speedOverride: 1.0 }); spawn(ft, w / 2 + off + 30, { speedOverride: 1.0 }); }
     if (sec >= 4 && frame % 60 === 0) spawn('Locator', rnd(30, w - 30), { speedOverride: 1.5 });
     if (sec >= 10 && frame % 200 === 0) spawn(diff >= 2 ? 'WandererHigh' : 'WandererLow', rnd(60, w - 60), { side: null });
 };
@@ -869,7 +870,7 @@ WORKSHOP.patterns.s3_minefield = function (sec, frame, diff, w) {
 // 轰炸航线：重型轰炸机投下集束弹，自爆机伴飞
 WORKSHOP.patterns.s3_bomber_run = function (sec, frame, diff, w) {
     if (sec >= 22) return;
-    if (frame % 330 === 30) { const n = diff >= 2 ? 2 : 1; for (let i = 0; i < n; i++) spawn('Bomber', n === 1 ? rnd(w * 0.3, w * 0.7) : w * (0.3 + i * 0.4), { speedOverride: 0.55 }); }
+    if (frame % 330 === 30) { const n = diff >= 2 ? 2 : 1; for (let i = 0; i < n; i++) spawn('Bomber', n === 1 ? rnd(w * 0.3, w * 0.7) : w * (0.3 + i * 0.4)); }
     if (sec >= 3 && frame % 120 === 0) spawn(diff >= 3 ? 'KamikazeSwarm' : 'Kamikaze', rnd(40, w - 40));
     if (frame % 70 === 0) spawn('Locator', rnd(30, w - 30), { speedOverride: 1.6 });
 };
@@ -889,7 +890,7 @@ WORKSHOP.patterns.s3_crucible = function (sec, frame, diff, w) {
     if (sec >= 23) return;
     if (sec === 2 && frame % 60 === 0) { spawn('MutantTurret', w * 0.15, { isAbyss: diff >= 3 }); spawn('MutantTurret', w * 0.85, { isAbyss: diff >= 3 }); }
     if (frame % 130 === 0) spawn(diff >= 2 ? 'FissionSwarm' : 'Fission', rnd(50, w - 50), { speedOverride: 1.0 });
-    if (sec >= 6 && frame % 360 === 0) spawn('Bomber', rnd(w * 0.25, w * 0.75), { speedOverride: 0.55 });
+    if (sec >= 6 && frame % 360 === 0) spawn('Bomber', rnd(w * 0.25, w * 0.75));
     if (sec >= 10 && frame % 300 === 120) { const left = Math.random() < 0.5; spawn('Layer', left ? 10 : w - 10, { side: left ? 'left' : 'right', y: rnd(140, 240) }); }
     if (frame % (diff >= 2 ? 40 : 55) === 0) spawn('Locator', rnd(30, w - 30), { speedOverride: 1.3 + diff * 0.1 });
 };
@@ -955,6 +956,6 @@ WORKSHOP.patterns.s4_web = function (sec, frame, diff, w) {
 WORKSHOP.patterns.s4_carrier_twin = function (sec, frame, diff, w) {
     if (sec === 1 && frame % 60 === 0) spawn('Carrier', w * 0.32, { force: true, y: -60 });
     if (sec === 12 && frame % 60 === 0) spawn('Carrier', w * 0.68, { force: true, y: -60 });
-    if (sec >= 4 && sec < 26 && frame % 160 === 0) spawn(diff >= 2 ? 'FissionSwarm' : 'Fission', rnd(60, w - 60));
-    if (sec >= 6 && sec < 26 && frame % 220 === 0) spawn('Mender', rnd(60, w - 60), { y: -60 });
+    if (sec >= 4 && sec < 26 && frame % 160 === 0) spawn(diff >= 3 ? 'FissionSwarm' : 'Fission', rnd(60, w - 60));
+    if (sec >= 6 && sec < 26 && frame % (diff >= 2 ? 240 : 320) === 0) spawn('Mender', rnd(60, w - 60), { y: -60 });
 };
