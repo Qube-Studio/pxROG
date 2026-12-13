@@ -274,12 +274,13 @@ const Arsenal = {
                     if (!first) { g.timers[s] = 6; continue; }
                     const hit = new Set([first]), pts = [[cx, cy], [first.x, first.y]];
                     let dmg = A.ts7.dmg * mul, cur = first;
-                    cur.takeDamage(dmg, true, false, 'zap');
+                    const cond = Mods.lv('p_conductor') > 0, zap = (e, d) => { const c = cond && Math.random() < player.critRate; e.takeDamage(c ? d * player.critDamage : d, true, c, 'tesla'); };
+                    zap(cur, dmg);
                     for (let j = 0, nj = A.ts7.jumps + Mods.extraJumps(); j < nj; j++) {
                         let nx = null, nd = A.ts7.jumpR * A.ts7.jumpR;
                         for (const e of ranked) { if (hit.has(e)) continue; const d = (e.x - cur.x) ** 2 + (e.y - cur.y) ** 2; if (d < nd) { nd = d; nx = e; } }
                         if (!nx) break;
-                        dmg *= A.ts7.falloff; hit.add(nx); pts.push([nx.x, nx.y]); nx.takeDamage(dmg, true, false, 'zap'); cur = nx;
+                        dmg *= A.ts7.falloff; hit.add(nx); pts.push([nx.x, nx.y]); zap(nx, dmg); cur = nx;
                     }
                     this.fx.push({ kind: 'bolt', pts, life: 9, max: 9 });
                     g.timers[s] = Math.round(A.ts7.interval * cdm);
@@ -718,7 +719,7 @@ class PnamDrone {
         for (const e of enemies) {
             if (!e.active || e.hp <= 0) continue;
             const d2 = (e.x - this.x) ** 2 + (e.y - this.y) ** 2;
-            if (d2 < A.nukeR * A.nukeR) e.takeDamage(A.nukeDmg * eff, true, true, 'nuke');
+            if (d2 < A.nukeR * A.nukeR) e.takeDamage(A.nukeDmg * eff, true, false, 'nuke');
             else if (d2 < A.outerR * A.outerR) e.takeDamage(A.outerDmg * eff, true, false, 'nuke');
         }
         for (const b of enemyBullets) if (b.active && (b.x - this.x) ** 2 + (b.y - this.y) ** 2 < A.outerR * A.outerR) b.hurt(A.bulletDmg);

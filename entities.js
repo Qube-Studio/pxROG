@@ -179,7 +179,7 @@ class Player {
                 this.laserTick++;
                 if (this.laserTick % 5 === 0) {
                     const mult = 0.25 + (this.eq('laser') - 1) * 0.15;
-                    const ld = dmg * mult * slots;
+                    const ld = dmg * mult * slots, lt = !this.demo && Mods.lethal();
                     const halfW = 12 + (skill ? 6 : 0) + gap / 2;
                     for (const e of enemies) {
                         if (!e.active || e.hp <= 0 || e.y > this.y) continue;
@@ -189,12 +189,12 @@ class Player {
                             hit = Math.abs(e.x - (this.x - off)) < e.w * e.scale / 2 + halfW || Math.abs(e.x - (this.x + off)) < e.w * e.scale / 2 + halfW;
                         }
                         if (hit) {
-                            const isCrit = Math.random() < cr;
-                            const fd = isCrit ? ld * cd : ld;
+                            const isCrit = lt || Math.random() < cr;
+                            const fd = isCrit ? ld * cd * (lt ? 1.5 : 1) : ld;
                             e.takeDamage(fd, true, isCrit, 'laser');
                             Mods.onHit(e, fd, isCrit, 'laser');
                             if (particles.length < 300) particles.push(new Particle(e.x + (Math.random() - 0.5) * 10, e.y + e.h * e.scale / 2, '#00e5ff', (Math.random() - 0.5) * 6, Math.random() * 4, 10, 'spark'));
-                            if (this.eq('aoe') > 0 && Math.random() < 0.12) triggerAOE(e.x, e.y, fd, 40);
+                            if (this.eq('aoe') > 0 && Math.random() < 0.12) triggerAOE(e.x, e.y, ld, 40);
                         }
                     }
                     if (!this.demo) sfx('laser');
@@ -460,7 +460,7 @@ function endlessPressure() {
     return c && c.mode === 'endless' ? 1 + Math.max(0, gameTimeSeconds - 180) / 600 * 0.6 : 1;
 }
 // 伤害数字颜色（按伤害来源）
-const DMG_COLORS = { mine: '#ff9a3c', beam: '#a8f7ff', charge: '#7df9ff', sn8: '#3dff8a', burn: '#ff7a3c', blast: '#ffb36b', cluster: '#ffb36b', flak: '#ffc58a', blade: '#e4c2ff', orbital: '#ffffff', seeker: '#ffe08a', flame: '#ff9a3c', laser: '#00e5ff', aoe: '#ff9a3c', zap: '#a8f7ff', rail: '#7df9ff', nuke: '#fff3b0', missile: '#e4c2ff', rocket: '#ff9aaf', wingman: '#ffe08a', gt2: '#ffe08a', rfa: '#ffc58a', well: '#c9a2ff' };
+const DMG_COLORS = { tesla: '#a8f7ff', ob3: '#e4c2ff', fl2: '#ff9a3c', mine: '#ff9a3c', beam: '#a8f7ff', charge: '#7df9ff', sn8: '#3dff8a', burn: '#ff7a3c', blast: '#ffb36b', cluster: '#ffb36b', flak: '#ffc58a', blade: '#e4c2ff', orbital: '#ffffff', seeker: '#ffe08a', flame: '#ff9a3c', laser: '#00e5ff', aoe: '#ff9a3c', zap: '#a8f7ff', rail: '#7df9ff', nuke: '#fff3b0', missile: '#e4c2ff', rocket: '#ff9aaf', wingman: '#ffe08a', gt2: '#ffe08a', rfa: '#ffc58a', well: '#c9a2ff' };
 
 class BaseEnemy {
     constructor(x, y, sprite, hpRaw, weight, particleColor) {
@@ -557,6 +557,7 @@ class BaseEnemy {
         if (!raw && !isAttract) amount = Mods.dmgIn(this, amount, isCrit, damageType);
         this.lastCrit = isCrit;
         this.hp -= amount; this.flash = 3;
+        if (this.hp > 0 && !isAttract) Mods.postHit(this, damageType);
         if (!isAttract) stats.damageDealt += amount;
         if (particles.length < 300) {
             const n = this.isElite || this.isBoss ? 3 : 2;
@@ -1367,7 +1368,7 @@ class BurnZone {
     update() {
         this.life--; this.y += 0.4;
         if (this.life % 9 === 0) {
-            for (const e of enemies) if (e.active && e.hp > 0 && (e.x - this.x) ** 2 + (e.y - this.y) ** 2 < (this.r + e.w * e.scale / 2) ** 2) e.takeDamage(this.dmg, true, false, 'aoe');
+            for (const e of enemies) if (e.active && e.hp > 0 && (e.x - this.x) ** 2 + (e.y - this.y) ** 2 < (this.r + e.w * e.scale / 2) ** 2) { e.takeDamage(this.dmg, true, false, 'aoe'); Mods.ignite(e, this.dmg); }
         }
         if (this.life % 3 === 0 && particles.length < 300) particles.push(new Particle(this.x + (Math.random() - 0.5) * this.r * 1.4, this.y + (Math.random() - 0.5) * this.r, Math.random() < 0.5 ? '#ff9a3c' : '#ffd23f', 0, -1 - Math.random(), 16, 'spark'));
         if (this.life <= 0) this.active = false;

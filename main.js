@@ -1004,7 +1004,12 @@ function updateWorld(active) {
     for (const f of effects) f.update();
     Bestiary.update();
     for (const t of floatingTexts) t.update();
-    if (pendingFX.length) { const now = frameCount; pendingFX = pendingFX.filter(p => { if (now >= p.at) { p.fn(); return false; } return true; }); }
+    if (pendingFX.length) {
+        // 先摘出到期项再执行：回调里新推入的延迟特效（分叉闪电、连锁冲击）留到之后的帧
+        const now = frameCount, due = [];
+        pendingFX = pendingFX.filter(p => (now >= p.at ? (due.push(p), false) : true));
+        for (const p of due) p.fn();
+    }
     collide();
     bullets = bullets.filter(b => b.active);
     enemies = enemies.filter(e => e.active);

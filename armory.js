@@ -10,9 +10,9 @@ Object.assign(PRIMARY_TYPES, {
                desc: '扇形霰弹，贴近敌机时几乎全数命中；弹丸飞出约 1/3 屏后伤害衰减并消散。散弹模组增加弹丸。' },
     wave:    { code: 'WV-1', name: '波动炮', color: '#b45cff', slots: 1, tag: 'BARRAGE', no: ['laser', 'pulse', 'homing'],
                desc: '左右摆动的波动弹，扫过一整片区域并穿透 1 个目标。散弹模组增加波束（双螺旋）。' },
-    arc:     { code: 'AC-7', name: '电弧炮', color: '#6fb7ff', slots: 1, tag: 'SHOCK', no: ['laser', 'pulse', 'pierce', 'homing', 'spread'],
+    arc:     { code: 'AC-7', name: '电弧炮', color: '#6fb7ff', slots: 1, tag: 'SHOCK', no: ['laser', 'pulse', 'pierce', 'homing', 'spread', 'p_ricochet'],
                desc: '自动锁定前方最近的敌机放电，必定命中并跳跃到附近敌机；射程约半屏。伤害按电弧结算。' },
-    flame:   { code: 'FL-9', name: '喷火器', color: '#ff5a36', slots: 1, tag: 'BURN', no: ['laser', 'pulse', 'pierce', 'homing', 'spread'],
+    flame:   { code: 'FL-9', name: '喷火器', color: '#ff5a36', slots: 1, tag: 'BURN', no: ['laser', 'pulse', 'pierce', 'homing', 'spread', 'p_ricochet'],
                desc: '持续喷射火焰，灼烧锥形范围内的所有敌机并点燃它们，还能烧掉部分敌弹；射程很短，需要贴近。' },
     needle:  { code: 'NX-2', name: '针刺', color: '#ff6b8b', slots: 1, tag: 'CRIT', no: ['laser', 'pulse'],
                desc: '高射速穿甲针，射速约为标准炮的 1.8 倍；单发伤害低，自带暴击率 +12%、暴击伤害 +30%。' },
@@ -379,9 +379,11 @@ class ClusterBomb {
     split() {
         this.active = false;
         const A = WORKSHOP.data.arsenal.cb5;
+        const cl = Math.floor(Math.random() * A.n);   // 集束弹头芯片：每次分裂只有一枚子炸弹会再抛出子弹头
         for (let i = 0; i < A.n; i++) {
             const a = -Math.PI / 2 + (i - (A.n - 1) / 2) * 0.42, sp = 3 + Math.random() * 1.6;
-            Arsenal.shots.push(new Bomblet(this.x, this.y, Math.cos(a) * sp, Math.sin(a) * sp * 0.6 + 0.4, 16 + Math.floor(Math.random() * 14)));
+            const bl = new Bomblet(this.x, this.y, Math.cos(a) * sp, Math.sin(a) * sp * 0.6 + 0.4, 16 + Math.floor(Math.random() * 14));
+            bl.cluster = i === cl; Arsenal.shots.push(bl);
         }
         effects.push(new RingFX(this.x, this.y, 18, '#ffd23f', 8, 2));
         if (!player.demo) sfx('launch', { x: this.x });
@@ -403,6 +405,7 @@ class Bomblet {
         this.active = false;
         const A = WORKSHOP.data.arsenal.cb5, r = A.r * Mods.blastR(), d = A.dmg * Arsenal.subMul();
         for (const e of enemies) if (e.active && e.hp > 0 && (e.x - this.x) ** 2 + (e.y - this.y) ** 2 < (r + e.w * e.scale / 2) ** 2) e.takeDamage(d, Math.random() < 0.4, false, 'cluster');
+        if (this.cluster && !player.demo) Mods.cluster(this.x, this.y, A.dmg * 2.5 * Arsenal.subMul());
         for (const b of enemyBullets) if (b.active && (b.x - this.x) ** 2 + (b.y - this.y) ** 2 < r * r * 0.5) b.hurt(99);
         effects.push(new RingFX(this.x, this.y, r, '#ff9a3c', 10, 2));
         createExplosion(this.x, this.y, '#ff9a3c', 5, 'small');
@@ -700,9 +703,9 @@ const Armory = {
                     }
                     if (!tg) { if (k === 0) this.beams.push({ x0: ox, y0: oy, x1: ox + rnd(-14, 14), y1: oy - 34, life: 4, max: 4, color: '#6fb7ff', w: 1 }); continue; }
                     Arsenal.fx.push({ kind: 'bolt', pts: [[ox, oy], [(ox + tg.x) / 2 + rnd(-12, 12), (oy + tg.y) / 2], [tg.x, tg.y]], life: 6, max: 6 });
-                    const d0 = s.dmg * P.dmgMul * (s.skill ? 1.15 : 1);
+                    const d0 = s.dmg * P.dmgMul * (s.skill ? 1.15 : 1), lt = !demo && Mods.lethal();
                     if (!demo) Mods.onHit(tg, d0, false, 'arc', P.rateMul);
-                    Mods.arc(tg, d0, P.jumps, 0, { crit: true, falloff: P.jumpMul, quiet: true });
+                    Mods.arc(tg, d0, P.jumps, 0, { crit: true, force: lt, falloff: P.jumpMul, quiet: true });
                     if (!demo) this.procAOE(tg, P.rateMul * 0.7);
                 }
                 p.muzzle = 2;
@@ -720,13 +723,14 @@ const Armory = {
                 if (p.flameT % P.tick === 0) this.volley(p, P.tick / Math.max(4, s.rate));
                 if (p.flameT % P.tick !== 0) return true;
                 const tickDmg = s.dmg * P.dmgMul * (p.baseStats.fireRate / Math.max(4, s.rate)) * (s.skill ? 1.15 : 1) * s.slots;
+                const lt = !demo && Mods.lethal();
                 for (const e of enemies) {
-                    if (!e.active || e.hp <= 0) continue;
+                    if (!e.active || e.hp <= 0 || e.intangible) continue;
                     const dx = e.x - ox, dy = oy - e.y, R = e.w * e.scale / 2;
                     if (dy < -R || dx * dx + dy * dy > (range + R) ** 2) continue;
                     if (Math.abs(Math.atan2(dx, Math.max(1, dy))) > cone + R / Math.max(30, dy)) continue;
                     const dist = Math.sqrt(dx * dx + dy * dy), fall = dist <= P.near ? 1 : 1 - (1 - P.farMul) * Math.min(1, (dist - P.near) / (range - P.near));   // 火焰末端伤害衰减
-                    const crit = Math.random() < s.cr, d = (crit ? tickDmg * s.cd : tickDmg) * fall;
+                    const crit = lt || Math.random() < s.cr, d = (crit ? tickDmg * s.cd * (lt ? 1.5 : 1) : tickDmg) * fall;
                     e.takeDamage(d, frameCount % 8 === 0, crit, 'flame');
                     if (!demo) { Mods.ignite(e, s.dmg * P.burn); Mods.onHit(e, d, crit, 'flame', 0.2); this.procAOE(e, 0.12); }
                 }
@@ -871,7 +875,7 @@ const Armory = {
                     const last = u.hit.get(e) || -99;
                     if (frameCount - last < D.hitCd) continue;
                     u.hit.set(e, frameCount);
-                    e.takeDamage(dmg, true, false, 'blade');
+                    e.takeDamage(dmg, true, false, 'ob3');
                     if (particles.length < 320) particles.push(new Particle(u.x, u.y, '#e4c2ff', rnd(-2, 2), rnd(-2, 2), 9, 'spark'));
                     if (!player.demo && frameCount % 4 === 0) sfx('blade', { x: u.x });
                 }
@@ -887,10 +891,10 @@ const Armory = {
                 u.timer = Math.max(2, Math.round(D.tick * cdm));
                 const d = D.dmg * eff * Arsenal.wingShare();
                 for (const e of enemies) {
-                    if (!e.active || e.hp <= 0) continue;
+                    if (!e.active || e.hp <= 0 || e.intangible) continue;
                     const dx = e.x - u.x, dy = u.y - e.y, R = e.w * e.scale / 2;
                     if (dy < -R || dx * dx + dy * dy > (D.range + R) ** 2 || Math.abs(Math.atan2(dx, Math.max(1, dy))) > D.cone + R / Math.max(30, dy)) continue;
-                    e.takeDamage(d, frameCount % 12 === 0, false, 'flame');
+                    e.takeDamage(d, frameCount % 12 === 0, false, 'fl2');
                     if (!player.demo) Mods.ignite(e, D.burn * eff);
                 }
                 break;
