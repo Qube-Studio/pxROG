@@ -517,7 +517,7 @@ function getPlayerPowerScore() {
 // 强构筑加固：火力超过出厂 hpPivot 倍后，新派出的敌机血量 × (火力 / hpPivot)^hpExp（弱构筑不受影响）
 function endlessHpMul() {
     const c = getCassette().director, f = director ? director.fp || 1 : 1, piv = c.hpPivot ?? 3;
-    return f > piv ? Math.pow(f / piv, c.hpExp ?? 0.5) : 1;
+    return f > piv ? Math.pow(f / piv, c.hpExp ?? 0.75) : 1;
 }
 
 const ENDLESS_BOSSES = [1, 2, 3, 4];
@@ -533,9 +533,9 @@ function updateEndlessDirector() {
             d.points += 20;
             EventBus.emit('WAVE_STARTED', { name: '补给波次', en: 'SUPPLY DROP', color: '#3dff8a', isToast: true, kicker: 'DIRECTOR', sub: '导演介入：抓紧修复' });
         }
-        d.fp = player && !player.demo && typeof firepowerRatio === 'function' ? clamp(firepowerRatio(), 1, 40) : 1;
+        d.fp = player && !player.demo && typeof firepowerRatio === 'function' ? clamp(firepowerRatio(), 1, 120) : 1;
         const hm = endlessHpMul();
-        if (hm >= (d.hpNote || 1) + 0.25) { d.hpNote = hm; showSystemMessage(`>> 导演评估火力：新敌机装甲 +${Math.round((hm - 1) * 100)}%`, '#b45cff'); }
+        if (hm >= (d.hpNote || 1) * 1.25) { d.hpNote = hm; showSystemMessage(`>> 导演评估火力：新敌机装甲 +${Math.round((hm - 1) * 100)}%`, '#b45cff'); }
         d.score = 1 + Math.pow(gameTimeSeconds / 60, 1.5) * 0.4 + getPlayerPowerScore() * 0.04;
         if (!isBossSpawned && gameTimeSeconds >= d.nextBoss) {
             d.bossTier++;
@@ -1405,7 +1405,7 @@ function selectDifficulty(i) {
 function bossRescan() {
     const b = bossRef;
     if (!b || !b.active || b.hp <= 0 || isAttract || !player || player.demo || typeof firepowerRatio !== 'function') return;
-    const B = WORKSHOP.data.boss || {}, cap = B.scaleCap || 40;
+    const B = WORKSHOP.data.boss || {}, cap = B.scaleCap || 120;
     const r = clamp(firepowerRatio(), 1, cap), old = clamp(b.fpRatio || 1, 1, cap);
     if (r <= old * 1.02) return;
     const k = Math.pow(r / old, B.scaleExp ?? 0.75);

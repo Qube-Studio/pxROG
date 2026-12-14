@@ -46,7 +46,7 @@ window.WORKSHOP = {
         // Boss：gates = 锁血阶段线（血量比例，最多 3 道）；shift = 转阶段演出帧数（全程无敌）
         // scaleExp：火力评估指数。出场血量 × (当前火力 / 出击时火力)^scaleExp；scaleCap = 火力倍率上限
         // endlessMul：无尽模式 Boss 血量倍率；tierStep：无尽模式每级 Boss 额外血量；p4Haste：最终阶段招式间隔倍率
-        boss: { gates: [0.75, 0.5, 0.25], shift: 150, scaleExp: 0.75, scaleCap: 40, endlessMul: 0.55, tierStep: 0.15, p4Haste: 0.8 },
+        boss: { gates: [0.75, 0.5, 0.25], shift: 150, scaleExp: 0.75, scaleCap: 120, endlessMul: 0.55, tierStep: 0.15, p4Haste: 0.8 },
 
         enemies: {
             "Locator":        { hp: 18,  weight: 1,  unlockTime: 0,   role: 'fodder',  leak: 3 },
@@ -708,7 +708,7 @@ window.WORKSHOP = {
             shopItems: 'ALL',
             // 初代「导演点数」系统：预算随时间与玩家强度增长
             // powerK：火力倍率折算威胁的系数；hpPivot / hpExp：火力超过出厂 hpPivot 倍后，新敌机血量 × (火力 / hpPivot)^hpExp
-            director: { rate: 1.0, bossEvery: 150, supplyChance: 0.05, maxPurchasesPerTick: 2, powerK: 6, hpPivot: 3, hpExp: 0.5 }
+            director: { rate: 1.0, bossEvery: 150, supplyChance: 0.05, maxPurchasesPerTick: 2, powerK: 6, hpPivot: 3, hpExp: 0.75 }
         },
 
         'debug': {

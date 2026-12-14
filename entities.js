@@ -854,7 +854,7 @@ class BossScrapDominator extends BaseEnemy {
         this.pal = v && v.pal ? v.pal : { node: ['glowViolet', 'glowRed'], core: [mk2 ? 'glowGold' : 'glowCyan', 'glowRed'], dot: ['#b45cff', '#ff2a55'], n: 6 };
         // 火力评估：按本局火力相对出击时的倍率加固装甲（亚线性，升级依然更快击破）
         this.fpRatio = !isAttract && player && typeof firepowerRatio === 'function' ? firepowerRatio() : 1;
-        this.armorMul = Math.pow(clamp(this.fpRatio, 1, B.scaleCap || 40), B.scaleExp ?? 0.75);
+        this.armorMul = Math.pow(clamp(this.fpRatio, 1, B.scaleCap || 120), B.scaleExp ?? 0.75);
         this.hp = d.bossHp * (1 + (tier - 1) * (B.tierStep ?? 0.15)) * this.mkMul * this.armorMul; this.maxHp = this.hp;
         this.typeKey = 'Boss'; this.tier = tier; this.mk = mk;
         // 锁血：每道阶段线都必须经过完整的转阶段演出，溢出伤害作废
