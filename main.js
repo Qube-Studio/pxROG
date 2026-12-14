@@ -897,17 +897,29 @@ const Background = {
     draw(g, moving) {
         const neon = !isAttract && getCassette().mode === 'rhythm';
         const sp = moving ? this.speed() : 0;
-        // 底色
-        const grd = g.createLinearGradient(0, 0, 0, height);
-        if (neon) { grd.addColorStop(0, '#12041f'); grd.addColorStop(1, '#05060f'); }
-        else { grd.addColorStop(0, '#070818'); grd.addColorStop(1, '#05060f'); }
-        g.fillStyle = grd; g.fillRect(0, 0, W, height);
-        // 星云
+        // 底色 + 星云：先在 1/4 分辨率的缓冲里合成，再整张放大铺一次。
+        // 全屏渐变填充在软件渲染的低端机上很贵，这样每帧只剩一次不透明的全屏贴图。
         this.scroll = (this.scroll + 0.2 * sp) % this.NH;
-        g.globalAlpha = neon ? 0.5 : 1;
-        g.drawImage(this.nebula, 0, this.scroll - this.NH, W, this.NH);
-        g.drawImage(this.nebula, 0, this.scroll, W, this.NH);
-        g.globalAlpha = 1;
+        const bw = this.nebula.width, nh = this.nebula.height, bh = Math.ceil(height * bw / W) + 2, k = W / bw;
+        if (!this.buf || this.buf.height !== bh) {
+            this.buf = document.createElement('canvas'); this.buf.width = bw; this.buf.height = bh;
+            this.bufG = this.buf.getContext('2d', { alpha: false }); this.grdKey = null;
+        }
+        const b = this.bufG;
+        if (this.grdKey !== neon) {
+            const grd = b.createLinearGradient(0, 0, 0, bh);
+            if (neon) { grd.addColorStop(0, '#12041f'); grd.addColorStop(1, '#05060f'); }
+            else { grd.addColorStop(0, '#070818'); grd.addColorStop(1, '#05060f'); }
+            this.grd = grd; this.grdKey = neon;
+        }
+        b.fillStyle = this.grd; b.fillRect(0, 0, bw, bh);
+        // 缓冲第 r 行对应画面 y = (r - 1 + fr) * k：整数行贴星云，小数部分在放大时补偿，滚动依旧平滑
+        const off = this.scroll / k, io = Math.floor(off), fr = off - io;
+        b.globalAlpha = neon ? 0.5 : 1;
+        b.drawImage(this.nebula, 0, io - nh + 1);
+        b.drawImage(this.nebula, 0, io + 1);
+        b.globalAlpha = 1;
+        g.drawImage(this.buf, 0, (fr - 1) * k, W, bh * k);
         if (neon) this.drawGrid(g);
         // 星点
         for (const s of this.stars) {
