@@ -48,7 +48,7 @@ const RARITY = {
     E: { name: '史诗', color: '#b45cff', weight: 15 },
     L: { name: '传说', color: '#ffd23f', weight: 5 }
 };
-const TYPE_TAGS = { equip: '模块', stat: '属性', utility: '辅助', upgrade: '超频' };
+const TYPE_TAGS = { equip: '模块', stat: '属性', utility: '辅助', upgrade: '超载' };
 
 // ══════════════════════════════════════════════════════
 //  机体（数值见工坊 ships）
@@ -65,7 +65,7 @@ const SHIPS_TEXT = {
             desc: '体型最小、速度最快，靠擦弹给超载充能；耐久最低，容错很小。',
             passive: '擦弹充能', passiveDesc: '敌弹贴身掠过时为超载充能', tag: 'GRAZE' },
     hb4:  { name: '堡垒', en: 'HB-4 BASTION', role: '重装', color: '#ffd23f',
-            desc: '重型主炮射速慢、单发伤害高；开局自带护甲，休整期持续加固。移动迟缓、插槽最少。',
+            desc: '重型主炮射速慢、单发伤害高；开局自带护甲，休整期持续加固。移动迟缓、插槽偏少。',
             passive: '壁垒', passiveDesc: '开局 50 护甲，每次休整 +25', tag: 'BULWARK' }
 };
 
@@ -177,8 +177,8 @@ const baseUpgradePool = [
     { id: 'shield_gen', type: 'utility', name: '屏障再生', rarity: 'R', desc: '每次进入休整期回复耐久。', lv: n => `休整 +${n * 8}% 耐久` },
     { id: 'slot', type: 'utility', name: '系统插槽', rarity: 'R', desc: '核心插槽容量 +1。', lv: n => `插槽 +${n}` },
     { id: 'temp_armor', type: 'utility', name: '临时装甲', rarity: 'R', desc: '立刻获得 50 点护甲，护甲优先承伤（上限 150）。', lv: () => '护甲 +50' },
-    { id: 'skill_duration', type: 'upgrade', name: '超频运转', rarity: 'R', desc: '技能「超载」持续时间延长。', lv: n => `持续 +${n} 秒` },
-    { id: 'skill_cd', type: 'upgrade', name: '超频缩减', rarity: 'C', desc: '超载冷却缩短。', lv: n => `冷却 -${Math.min(50, n * 10)}%` },
+    { id: 'skill_duration', type: 'upgrade', name: '超载延时', rarity: 'R', desc: '技能「超载」持续时间延长。', lv: n => `持续 +${n} 秒` },
+    { id: 'skill_cd', type: 'upgrade', name: '超载速冷', rarity: 'C', desc: '超载冷却缩短。', lv: n => `冷却 -${Math.min(50, n * 10)}%` },
     // —— 霓虹幻灭专属 ——
     { id: 'shock_amp', type: 'stat', name: '音波增幅', rarity: 'R', listOnly: true, desc: '撞击冲击波半径扩大。', lv: n => `冲击波 +${n * 25}%` }
 ];

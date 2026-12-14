@@ -21,7 +21,7 @@ Object.assign(PRIMARY_TYPES, {
 });
 Object.assign(WINGMAN_TYPES, {
     lz4: { code: 'LZ-4', name: '光矛', mode: 'auto', color: '#a8f7ff',
-           desc: '光束僚机。持续照射前方最近的敌机，照射同一目标越久伤害越高（最高 ×2），专克精英与 Boss。' },
+           desc: '光束僚机。持续照射前方最近的敌机，照射同一目标越久伤害越高（最高 ×1.8），专克精英与 Boss。' },
     mn6: { code: 'MN-6', name: '布雷者', mode: 'auto', color: '#ff9a3c',
            desc: '布雷僚机。在机体前方布下缓慢上浮的感应雷，敌机靠近即爆炸；被敌弹击中也会引爆并清除周围敌弹。' },
     sn8: { code: 'SN-8', name: '鹰眼', mode: 'auto', color: '#3dff8a',

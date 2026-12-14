@@ -1192,7 +1192,7 @@ function render() {
     if (player && !isAttract && (gameState === 'PLAYING' || gameState === 'TERMINAL' || gameState === 'PAUSED' || gameState === 'DRAFT')) UI.updateHUD();
     if (frameCount % 6 === 0) UI.updatePanels();
     if (currentLevel === 'debug' && !isAttract && gameState === 'PLAYING' && frameCount % 10 === 0) {
-        UI.el.debugHud.textContent = `FPS ${fps}\nENEMY ${enemies.length}\nBULLET ${bullets.length}/${enemyBullets.length}\nFX ${particles.length}\nT ${gameTimeSeconds}s  THREAT ${director ? director.score.toFixed(2) : '-'}\nPTS ${director ? director.points.toFixed(1) : '-'}\n[G]BOSS [N]+10PT [X]CLEAR`;
+        UI.el.debugHud.textContent = `FPS ${fps}\nENEMY ${enemies.length}\nBULLET ${bullets.length}/${enemyBullets.length}\nFX ${particles.length}\nT ${gameTimeSeconds}s  THREAT ${director ? director.score.toFixed(2) : '-'}\nPTS ${director ? director.points.toFixed(1) : '-'}${isTouchDevice ? '' : '\n[G]BOSS [N]+10PT [X]CLEAR'}`;
     }
 }
 
@@ -1352,7 +1352,7 @@ function startGame(levelId, opts) {
     UI.el.debugHud.classList.toggle('off', currentLevel !== 'debug');
     gameState = 'PLAYING';
     Tutorial.onStart();
-    if (cas.mode === 'endless') setTimeout(() => { if (gameState === 'PLAYING') UI.waveBanner({ name: cas.short, en: currentLevel === 'debug' ? 'SANDBOX · G 召唤 BOSS · N 加算力 · X 清屏' : 'ENDLESS · SURVIVE', color: '#b45cff', isToast: true, kicker: 'DIRECTOR ONLINE' }); }, 500);
+    if (cas.mode === 'endless') setTimeout(() => { if (gameState === 'PLAYING') UI.waveBanner({ name: cas.short, en: currentLevel === 'debug' ? (isTouchDevice ? 'SANDBOX' : 'SANDBOX · G BOSS · N +10 PT · X CLEAR') : 'ENDLESS · SURVIVE', keepEn: true, color: '#b45cff', isToast: true, kicker: 'DIRECTOR ONLINE' }); }, 500);
     if (ck) setTimeout(() => { if (gameState === 'PLAYING') showSystemMessage('>> 已从存档点恢复：休整期', '#3dff8a'); }, 400);
 }
 
@@ -1362,7 +1362,7 @@ function quitToTitle() {
     gameState = 'TITLE';
     endingState = 'none';
     UI.setHUD(false); UI.el.debugHud.classList.add('off');
-    UI.el.warning.classList.add('off');
+    UI.el.warning.classList.add('off'); UI.el.banner.classList.remove('show'); UI.clearHint();
     Attract.start();
     UI.show('title');
     AudioSystem.setLoop(true);
@@ -1496,7 +1496,7 @@ const Tutorial = {
             if (!tutorial.rhythm) {
                 tutorial.rhythm = true; tutorial.moved = true; saveTutorial();   // 讲解已包含移动操作
                 setTimeout(() => {
-                    if (gameState === 'PLAYING') UI.hint(`${isTouchDevice ? '<b>滑动</b>' : '<b>WASD / 方向键</b>'}操控战机 · 主动<b>撞击</b>敌机<br>踩准鼓点撞击 = <b>PERFECT</b> · 漏怪扣同步率`, 7000, true);
+                    if (gameState === 'PLAYING') UI.hint(`${isTouchDevice ? '<b>滑动</b>' : '<b>WASD / 方向键</b>'}操控战机 · 主动<b>撞击</b>敌机<br>踩准鼓点撞击 = <b>PERFECT</b><br>放过敌机会扣同步率`, 7000, true);
                 }, 900);
             }
             return;

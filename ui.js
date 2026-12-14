@@ -310,7 +310,7 @@ const UI = {
         b.style.setProperty('--bc', meta.color || '#00e5ff');
         this.el.bnIdx.textContent = meta.isRest ? 'STANDBY' : (meta.isToast ? (meta.kicker || '') : (meta.total ? `WAVE ${pad2(meta.index)} / ${pad2(meta.total)}` : ''));
         this.el.bnName.textContent = meta.name || '';
-        this.el.bnEn.textContent = meta.isToast ? '' : (meta.en || '');
+        this.el.bnEn.textContent = meta.isToast && !meta.keepEn ? '' : (meta.en || '');
         this.el.bnSub.textContent = meta.sub || '';
         b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
     },
@@ -439,7 +439,7 @@ const UI = {
             tray += `<div class="hg-tray-head"><span>${title}</span><small>${K === 'primary' ? 'PRIMARY' : `${size} 挂点 · 同型号`}</small></div>`;
             for (const id in table) {
                 const T = table[id];
-                const sub = K === 'primary' ? (primarySlots(id) ? `${primarySlots(id)} SLOT` : 'FREE') : (T.mode === 'manual' ? `${WORKSHOP.data.arsenal[id].cost}PT` : 'AUTO');
+                const sub = K === 'primary' ? (primarySlots(id) ? `${primarySlots(id)} SLOT` : 'FREE') : (T.mode === 'manual' ? `${WORKSHOP.data.arsenal[id].cost} PT` : 'AUTO');
                 tray += `<button class="hg-opt${id === cur ? ' on' : ''}" data-pick="${id}" style="--ac:${T.color}">${icon(id === 'none' ? 'vulcan' : id)}<span><b>${esc(T.name)}</b><small>${esc(T.code)} · ${sub}</small></span></button>`;
             }
             const T = table[cur];
@@ -603,11 +603,11 @@ const UI = {
     },
     cardHTML(opt, i, locked) {
         if (!opt.soldOut && typeof atMaxLevel === 'function' && atMaxLevel(opt)) opt = { soldOut: true, maxed: true, id: opt.id, name: opt.name, rarity: opt.rarity };
-        if (opt.soldOut) return `<div class="card sold r-${opt.rarity || 'C'}"><div class="card-icon">${icon(opt.id || 'chip')}</div><div class="card-main"><b class="card-name">${esc(opt.name || '')}</b><div class="card-desc">本栏商品已成交</div></div><div class="card-side"></div></div>`;
+        if (opt.soldOut) return `<div class="card sold${opt.maxed ? ' maxed' : ''} r-${opt.rarity || 'C'}"><div class="card-icon">${icon(opt.id || 'chip')}</div><div class="card-main"><b class="card-name">${esc(opt.name || '')}</b><div class="card-desc">${opt.maxed ? '已达等级上限，无法继续购买' : '本栏商品已成交'}</div></div><div class="card-side"></div></div>`;
         const r = RARITY[opt.rarity] || RARITY.C, lvNow = this.itemLevel(opt), next = lvNow + 1;
         const cost = getShopCost(opt), can = player.pt >= cost, pinned = taggedItemId === opt.id;
         let typeTag = TYPE_TAGS[opt.type] || '';
-        if (opt.type === 'equip') typeTag += opt.slotCost ? ` · ${opt.slotCost} 槽` : ' · 外置';
+        if (opt.type === 'equip') typeTag += opt.slotCost ? ` · 占 ${opt.slotCost} 插槽` : ' · 无需插槽';
         let pips = '';
         if (opt.max && opt.max < 20) {
             pips = '<span class="pips">';
@@ -685,7 +685,7 @@ const UI = {
                 const state = bound ? '外置绑定' : (e.equipped ? '装备中' : (full ? '插槽不足' : '点击装备'));
                 h += `<button class="mod r-${u.rarity}${e.equipped ? ' on' : ''}${full ? ' full' : ''}${bound ? ' bound' : ''}" data-equip="${u.id}">
                     <span class="mod-top">${icon(u.id)}<b>${esc(u.name)}</b></span>
-                    <span class="mod-meta"><span>Lv.${e.level}</span><span class="mod-cost">${costBlocks || '<span style="color:var(--n3)">0 槽</span>'}</span></span>
+                    <span class="mod-meta"><span>Lv.${e.level}</span><span class="mod-cost">${costBlocks || '<span style="color:var(--n4)">无需插槽</span>'}</span></span>
                     <span class="mod-state">${state}</span></button>`;
             });
             h += '</div>';
@@ -694,7 +694,7 @@ const UI = {
             h += `<div class="sec-head"><b>武装挂载</b><small>WING LV${player.upgrades.wingman || 0} · ARMS LV${player.upgrades.arms_up || 0}</small></div><div class="arsenal-list">`;
             for (const g of Arsenal.groups) {
                 const T = armsType(g.kind, g.type), def = WORKSHOP.data.arsenal[g.type] || {};
-                const right = T.mode === 'manual' ? `[${g.key}] ${Arsenal.costOf(g)} PT<br>CD ${sec1(Arsenal.cdOf(g))}` : (g.bonus ? '蜂巢 · AUTO' : 'AUTO');
+                const right = T.mode === 'manual' ? `${isTouchDevice ? '' : `[${g.key}] `}${Arsenal.costOf(g)} PT<br>CD ${sec1(Arsenal.cdOf(g))}` : (g.bonus ? '<span class="cn">蜂巢</span> · AUTO' : 'AUTO');
                 h += `<div class="ars-row" style="--ac:${T.color}">${icon(g.type)}<span><b>${esc(T.code)} · ${esc(T.name)} ×${g.size}</b><small>${g.kind === 'wingman' ? '僚机' : '副武器'} · ${ARSENAL_LABEL[T.mode]}</small></span><em>${right}</em></div>`;
             }
             h += '</div>';
@@ -734,6 +734,7 @@ const UI = {
         this.el.draftReroll.classList.toggle('no', !canR);
         this.el.draftReroll.disabled = Draft.rerolled;
         this.el.draftRerollCost.textContent = Draft.rerolled ? '已使用' : `${rc} PT`;
+        this.el.draftRerollCost.classList.toggle('cn', !!Draft.rerolled);
         this.el.draftSkipPt.textContent = `+${Draft.skipPT().toFixed(1)} PT`;
         this.show('draft');
         this.draftNav(0);
@@ -772,7 +773,9 @@ const UI = {
         E.resCkpt.classList.toggle('off', !r.canResume);
         E.resRank.className = `rank r-${r.rank}`; E.resRank.querySelector('b').textContent = r.rank;
         E.resRecord.classList.toggle('off', !r.isRecord);
-        E.resStats.innerHTML = r.stats.map(([k, v, c]) => `<dt>${k}</dt><dd class="${c || ''}">${esc(v)}</dd>`).join('');
+        // 数值用 8px 像素英文字体，末尾的中文单位（次 / 枚）换成 12px 中文字体，否则看不清
+        const val = v => { const m = String(v).match(/^(.*?)\s*([\u4e00-\u9fff]+)$/); return m ? `${esc(m[1])}<span class="u">${esc(m[2])}</span>` : esc(v); };
+        E.resStats.innerHTML = r.stats.map(([k, v, c]) => `<dt>${k}</dt><dd class="${c || ''}">${val(v)}</dd>`).join('');
         E.resUnlock.classList.toggle('off', !r.unlock); E.resUnlock.textContent = r.unlock || '';
         // 分数滚动
         const target = r.score, t0 = performance.now(), dur = 900;

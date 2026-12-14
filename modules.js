@@ -76,7 +76,7 @@ const PERKS = [
       r: ['...o.o...', '..#...#..', '.#.....#.', 'o...+...o', '...+++...', 'o...+...o', '.#.....#.', '..#...#..', '...o.o...'] },
     { id: 'p_lethal', name: '致命节拍', rarity: 'E', tags: ['CRIT', 'BARRAGE'], max: 2, prices: [5, 8], desc: '主炮每隔几次攻击必定暴击，且这一次伤害 ×1.5（喷火、激光按每跳伤害计）。', lv: n => `每 ${[0, 8, 5][n]} 次必暴`,
       r: ['.........', '....#....', '....#....', '...#+#...', '####.#.##', '......#..', '......#..', '..o.o.o..', '.........'] },
-    { id: 'p_overcrit', name: '超频暴击', rarity: 'L', tags: ['CRIT', 'OVER'], max: 1, prices: [9], desc: '超载期间暴击伤害 +100%；平时暴击击杀回充 1 点超载能量。', lv: () => '超载暴伤 +100%',
+    { id: 'p_overcrit', name: '超载暴击', rarity: 'L', tags: ['CRIT', 'OVER'], max: 1, prices: [9], desc: '超载期间暴击伤害 +100%；平时暴击击杀回充 1 点超载能量。', lv: () => '超载暴伤 +100%',
       r: ['...+#....', '..+#.....', '.+#####..', '...##....', '..##.o.o.', '.##...o..', '.#...o.o.', '.........', '.........'] },
     { id: 'p_fatal', name: '致命一击', rarity: 'E', tags: ['CRIT'], max: 2, prices: [5, 8], desc: '暴击时有几率打出致命一击，这一击的伤害再翻倍（任何来源都算）。', lv: n => `几率 ${[0, 12, 20][n]}%`,
       r: ['..#####..', '.#+++++#.', '#++#+#++#', '#+o#+#o+#', '#+++++++#', '.#+#+#+#.', '..#-#-#..', '..o...o..', '.o.....o.'] },
@@ -200,13 +200,20 @@ const PERKS = [
       r: ['.........', '.#.#.#.#.', '.#.#.#.#.', '.#.#.#.##', '.#.#.####', '.#.######', '.########', '.o.o.o.o.', '.........'] }
 ];
 
+// 芯片图标按稀有度着色（内部分类只用于出货权重，不在界面上体现）
+const RARITY_INK = {
+    C: { color: PAL.n5, hi: PAL.W, lo: PAL.n3 },
+    R: { color: PAL.c3, hi: PAL.c4, lo: PAL.c2 },
+    E: { color: PAL.v3, hi: PAL.v4, lo: PAL.v2 },
+    L: { color: PAL.y3, hi: PAL.y4, lo: PAL.y2 }
+};
 // —— 注册：芯片并入商品池，价格写入工坊（可热修改）——
 TYPE_TAGS.perk = '芯片';
 baseUpgradePool.forEach(it => { if (ITEM_TAGS[it.id]) it.tags = ITEM_TAGS[it.id]; });
 PERKS.forEach(p => {
     PERK_CAP[p.id] = p.max;
-    const T = TAGS[p.tags[0]], T2 = p.tags[1] ? TAGS[p.tags[1]] : null;
-    ICONS[p.id] = { c: { '#': T.color, '+': T.hi, '-': T.lo, 'o': T2 ? T2.color : PAL.W }, r: p.r };
+    const T = RARITY_INK[p.rarity] || RARITY_INK.C;
+    ICONS[p.id] = { c: { '#': T.color, '+': T.hi, '-': T.lo, 'o': PAL.W }, r: p.r };
     baseUpgradePool.push({ id: p.id, type: 'perk', name: p.name, rarity: p.rarity, tags: p.tags, desc: p.desc, lv: p.lv, req: p.req, cap: p.max });
     if (!WORKSHOP.data.items[p.id]) WORKSHOP.data.items[p.id] = { prices: p.prices, max: p.max };
 });
@@ -689,7 +696,7 @@ const Draft = {
         sfx(it.rarity === 'L' || it.rarity === 'E' ? 'rare' : 'pick');
         this.close();
         Mods.refresh();
-        showSystemMessage(`>> 补给协议：${it.name}${n > 1 ? ` Lv.${n}` : ''}`, TAGS[it.tags[0]].color);
+        showSystemMessage(`>> 补给协议：${it.name}${n > 1 ? ` Lv.${n}` : ''}`, (RARITY[it.rarity] || RARITY.C).color);
     },
     skip() {
         if (gameState !== 'DRAFT') return;
