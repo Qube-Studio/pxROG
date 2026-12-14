@@ -16,6 +16,13 @@ python3 -m http.server 8000
 
 进入后点击 / 按任意键「PRESS START」，即可解锁音频并进入标题画面。选择模式后进入**机库**挑选战机与武装，再出击。
 
+### 分享给别人玩
+
+游戏是纯静态网页，不依赖任何账号或后端：
+
+- **单文件离线版**：`python3 tools/build_offline.py` 生成 `dist/pxrog-offline.html`（约 9 MB，脚本、字体、音乐全部内嵌），发给别人用电脑浏览器直接打开即可，无需联网。手机打开本地 HTML 文件不太方便，手机玩家更适合下面的网址。
+- **网页托管**：把 `index.html`、全部 `.js`、`style.css` 和 `assets/` 目录上传到任意静态托管（GitHub Pages、itch.io、Netlify 等），得到一个网址，手机电脑都能玩。上传 itch.io 时项目类型选 HTML，勾选「在浏览器中运行」和「移动端友好（竖屏）」。
+
 ## 游戏模式
 
 | 模式 | 说明 |
